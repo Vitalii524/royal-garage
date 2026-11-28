@@ -220,16 +220,22 @@ const LIQPAY_PUBLIC_KEY =
 const LIQPAY_PRIVATE_KEY =
     process.env.LIQPAY_PRIVATE_KEY;
 
-    function createLiqPaySignature(data) {
-        return crypto
-            .createHash("sha3-256")
-            .update(
-                LIQPAY_PRIVATE_KEY +
-                data +
-                LIQPAY_PRIVATE_KEY
-            )
-            .digest("base64");
-    }
+const {
+    liqpaySignature, readLiqPayCallback, isLiveLiqPaySuccess, availablePaymentProviders
+} = require("./payment-providers");
+
+function createLiqPaySignature(data) {
+    return liqpaySignature(LIQPAY_PRIVATE_KEY, data);
+}
+
+function requireLiqPayCheckout(req, res, next) {
+    if (availablePaymentProviders(process.env).length) return next();
+    return res.status(503).json({ ok: false, message: "Онлайн-оплата тимчасово недоступна." });
+}
+
+app.get("/api/payments/providers", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({ providers: availablePaymentProviders(process.env) });
+});
 
     const pool = new Pool({
         connectionString: process.env.DATABASE_URL,
@@ -6107,6 +6113,7 @@ app.get(
 
    app.post(
     "/api/payments/liqpay/create",
+    requireLiqPayCheckout,
     requireAuth,
     async (req, res) => {
         try {
@@ -6342,6 +6349,7 @@ await pool.query(
    ========================= */
 app.post(
     "/api/payments/liqpay/business-registration",
+    requireLiqPayCheckout,
     async (req, res) => {
         try {
             if (!LIQPAY_PUBLIC_KEY || !LIQPAY_PRIVATE_KEY) {
@@ -6466,9 +6474,9 @@ app.post(
                 order_id: orderId,
                 language: "uk",
                 server_url:
-                    "https://royal-garage.onrender.com/api/payments/liqpay/callback",
+                    `${PUBLIC_ORIGIN}/api/payments/liqpay/callback`,
                 result_url:
-                    "https://royalgarage.com.ua/index.html?businessPayment=return"
+                    `${PUBLIC_ORIGIN}/index.html?businessPayment=return`
             };
 
             const data = Buffer
@@ -6496,6 +6504,7 @@ app.post(
 
 app.post(
     "/api/payments/liqpay/history",
+    requireLiqPayCheckout,
     requireAuth,
     async (req, res) => {
         try {
@@ -6566,10 +6575,10 @@ app.post(
 
             const amount = 50;
 
-            const orderId =
+            const proposedOrderId =
                 `history_${listingId}_${req.user.userId}_${Date.now()}`;
 
-                await pool.query(
+            const order = await pool.query(
                     `
                     INSERT INTO service_history_purchases (
                         id,
@@ -6592,22 +6601,30 @@ app.post(
                         listing_id
                     )
                     DO UPDATE SET
-                        order_id = EXCLUDED.order_id,
-                        amount_uah = EXCLUDED.amount_uah,
-                        status = 'pending',
-                        paid_at = NULL
+                        order_id = CASE WHEN service_history_purchases.status IN ('failure', 'error')
+                            AND service_history_purchases.paid_at IS NULL
+                            THEN EXCLUDED.order_id ELSE service_history_purchases.order_id END,
+                        status = CASE WHEN service_history_purchases.status IN ('failure', 'error')
+                            AND service_history_purchases.paid_at IS NULL
+                            THEN 'pending' ELSE service_history_purchases.status END
+                    RETURNING order_id, status, paid_at
                     `,
                     [
                         crypto.randomUUID(),
                         req.user.userId,
                         listingId,
-                        orderId,
+                        proposedOrderId,
                         amount
                     ]
                 );
 
+            if (order.rows[0].paid_at || order.rows[0].status === "paid") {
+                return res.status(409).json({ ok: false, message: "Доступ до історії вже оплачено." });
+            }
+            const orderId = order.rows[0].order_id;
+
             const baseUrl =
-                "https://royal-garage.onrender.com";
+                PUBLIC_ORIGIN;
 
             const paymentParams = {
                 public_key:
@@ -6703,6 +6720,7 @@ app.post(
 
    app.post(
     "/api/payments/liqpay/listing",
+    requireLiqPayCheckout,
     requireAuth,
     async (req, res) => {
         try {
@@ -6763,10 +6781,15 @@ app.post(
             const amount = 150;
 
             const orderId =
-                `listing_${listingId}_${Date.now()}`;
+                `listing_${crypto.randomUUID()}`;
+
+            await pool.query(
+                "INSERT INTO listing_payment_orders (order_id, listing_id, amount_uah) VALUES ($1, $2, $3)",
+                [orderId, listing.id, amount]
+            );
 
             const baseUrl =
-                "https://royal-garage.onrender.com";
+                PUBLIC_ORIGIN;
 
             const paymentData = {
                 public_key:
@@ -6852,64 +6875,11 @@ app.post(
     "/api/payments/liqpay/callback",
     async (req, res) => {
         try {
-            const data =
-                String(
-                    req.body.data || ""
-                );
-
-            const signature =
-                String(
-                    req.body.signature || ""
-                );
-
-            if (!data || !signature) {
-                return res
-                    .status(400)
-                    .send("Missing data");
-            }
-
-            const expectedSignature =
-                createLiqPaySignature(
-                    data
-                );
-
-            if (
-                signature !==
-                expectedSignature
-            ) {
-                console.error(
-                    "LiqPay callback: invalid signature"
-                );
-
-                return res
-                    .status(400)
-                    .send("Invalid signature");
-            }
-
-            let payment;
-
-            try {
-                payment =
-                    JSON.parse(
-                        Buffer
-                            .from(
-                                data,
-                                "base64"
-                            )
-                            .toString(
-                                "utf8"
-                            )
-                    );
-            } catch (error) {
-                console.error(
-                    "LiqPay callback decode error:",
-                    error
-                );
-
-                return res
-                    .status(400)
-                    .send("Invalid data");
-            }
+            const payment = readLiqPayCallback(
+                { publicKey: LIQPAY_PUBLIC_KEY, privateKey: LIQPAY_PRIVATE_KEY },
+                req.body?.data, req.body?.signature
+            );
+            if (!payment) return res.status(400).send("Invalid callback");
 
             const orderId =
                 String(
@@ -6937,17 +6907,9 @@ app.post(
                     .send("Missing order_id");
             }
 
-            /*
-                У бойовому режимі:
-                success = успішна оплата.node server.js
-
-                У тестовому режимі:
-                sandbox = успішна тестова оплата.
-            */
-
-            const isPaid =
-                status === "success" ||
-                status === "sandbox";
+            const isPaid = isLiveLiqPaySuccess(LIQPAY_PUBLIC_KEY, payment);
+            if (status === "sandbox" || payment.sandbox ||
+                !LIQPAY_PUBLIC_KEY || LIQPAY_PUBLIC_KEY.startsWith("sandbox_")) return res.send("OK");
 
                 if (
                     orderId.startsWith("rg_")
@@ -7000,7 +6962,7 @@ app.post(
                 
                             SET status = $1
                 
-                            WHERE order_id = $2
+                            WHERE order_id = $2 AND paid_at IS NULL
                             `,
                             [
                                 status || "unknown",
@@ -7047,7 +7009,7 @@ app.post(
                         );
                 
                 
-                        await client.query(
+                        const claimed = await client.query(
                             `
                             UPDATE business_subscription_payments
                 
@@ -7055,7 +7017,8 @@ app.post(
                                 status = 'paid',
                                 paid_at = NOW()
                 
-                            WHERE order_id = $1
+                            WHERE order_id = $1 AND paid_at IS NULL
+                            RETURNING id
                             `,
                             [
                                 orderId
@@ -7063,6 +7026,11 @@ app.post(
                         );
                 
                 
+                        if (!claimed.rowCount) {
+                            await client.query("ROLLBACK");
+                            return res.send("OK");
+                        }
+
                         await client.query(
                             `
                             UPDATE business_profiles
@@ -7132,126 +7100,38 @@ app.post(
                     return res.send("OK");
                 }
 
+            if (orderId.startsWith("listing_")) {
+                if (!isPaid) return res.send("OK");
+                if (amount !== 150 || currency !== "UAH") return res.status(400).send("Invalid amount");
+                const result = await pool.query(
+                    `WITH claimed AS (
+                        UPDATE listing_payment_orders SET paid_at = NOW()
+                        WHERE order_id = $1 AND amount_uah = $2 AND paid_at IS NULL
+                        RETURNING listing_id
+                    )
+                    UPDATE market_listings AS listing
+                    SET status = 'active', published_at = COALESCE(listing.published_at, NOW()),
+                        expires_at = GREATEST(listing.expires_at, NOW()) + INTERVAL '28 days',
+                        updated_at = NOW()
+                    FROM claimed WHERE listing.id = claimed.listing_id
+                    RETURNING listing.id`,
+                    [orderId, amount]
+                );
+                if (result.rowCount) return res.send("OK");
+                const previous = await pool.query(
+                    "SELECT paid_at FROM listing_payment_orders WHERE order_id = $1",
+                    [orderId]
+                );
+                return previous.rows[0]?.paid_at ? res.send("OK") : res.status(409).send("Order requires review");
+            }
+
             if (!isPaid) {
                 await pool.query(
-                    `
-                    UPDATE service_history_purchases
-                    SET status = $1
-                    WHERE order_id = $2
-                    `,
-                    [
-                        status || "unknown",
-                        orderId
-                    ]
+                    "UPDATE service_history_purchases SET status = $1 WHERE order_id = $2 AND paid_at IS NULL",
+                    [status || "unknown", orderId]
                 );
-
                 return res.send("OK");
             }
-
-            /*
-    Оплата оголошення:
-    150 грн / 28 днів.
-*/
-
-if (
-    orderId.startsWith("listing_")
-) {
-    if (
-        amount !== 150 ||
-        currency !== "UAH"
-    ) {
-        console.error(
-            "LiqPay listing callback: invalid amount or currency",
-            {
-                orderId,
-                amount,
-                currency
-            }
-        );
-
-        return res
-            .status(400)
-            .send("Invalid amount");
-    }
-
-    const match =
-        orderId.match(
-            /^listing_([0-9a-f-]{36})_\d+$/i
-        );
-
-    if (!match) {
-        console.error(
-            "LiqPay listing callback: invalid order id",
-            orderId
-        );
-
-        return res
-            .status(400)
-            .send("Invalid order_id");
-    }
-
-    const listingId =
-        match[1];
-
-    const result =
-        await pool.query(
-            `
-            UPDATE market_listings
-            SET
-                status = 'active',
-
-                published_at =
-                    COALESCE(
-                        published_at,
-                        NOW()
-                    ),
-
-                expires_at =
-                    CASE
-                        WHEN expires_at > NOW()
-                        THEN
-                            expires_at +
-                            INTERVAL '28 days'
-                        ELSE
-                            NOW() +
-                            INTERVAL '28 days'
-                    END,
-
-                updated_at = NOW()
-
-            WHERE id = $1
-
-            RETURNING
-                id,
-                status,
-                published_at,
-                expires_at
-            `,
-            [
-                listingId
-            ]
-        );
-
-    if (
-        result.rows.length === 0
-    ) {
-        console.error(
-            "LiqPay listing callback: listing not found",
-            listingId
-        );
-
-        return res
-            .status(404)
-            .send("Listing not found");
-    }
-
-    console.log(
-        "LiqPay listing payment confirmed:",
-        listingId
-    );
-
-    return res.send("OK");
-}
 
             /*
                 Додаткова перевірка:
@@ -7284,7 +7164,7 @@ if (
                     UPDATE service_history_purchases
                     SET
                         status = 'paid',
-                        paid_at = NOW()
+                        paid_at = COALESCE(paid_at, NOW())
                     WHERE order_id = $1
                     RETURNING
                         id,

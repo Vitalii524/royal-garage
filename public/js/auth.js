@@ -173,6 +173,7 @@ function createAuthModal() {
         required
     >
     <small>Для особистого акаунта підтвердження номера необов’язкове.</small>
+    <small><a href="/payment-info.html#terms" target="_blank" rel="noopener">Умови користування</a> · <a href="/payment-info.html#privacy" target="_blank" rel="noopener">Політика конфіденційності</a></small>
 </label>
 
 <label>
@@ -198,8 +199,8 @@ ${isPartnerDirectory ? "" : '<p><a href="/businesses.html?register=business" sty
 >
 <div id="rgBusinessRegistrationOffer" role="note" style="margin:12px 0;padding:12px 14px;border:1px solid rgba(214,160,58,.45);border-radius:10px;background:rgba(214,160,58,.07);line-height:1.5;font-size:14px">
   <strong>🎁 Акції для автобізнесу</strong>
-  <p style="margin:6px 0">Автомайданчики — безкоштовно до 31.12.2027. Перші 50 бізнесів — безкоштовно до 31.12.2027 за умовами акції.</p>
-  <p style="margin:6px 0">Для наступних бізнесів передбачено 3 місяці безкоштовного доступу, після чого діє тариф. Наявність акційного місця й остаточні умови необхідно підтвердити під час оформлення.</p>
+  <p style="margin:6px 0">Автомайданчики та автосалони — безкоштовно до 31.12.2027. Перші 50 інших бізнесів — безкоштовно до 31.12.2027 за умовами акції.</p>
+  <p style="margin:6px 0">Для наступних бізнесів передбачено 3 місяці безкоштовного доступу, після чого доступ можна продовжити за 1 500 грн на 30 днів окремою оплатою. Наявність акційного місця й остаточні умови необхідно підтвердити під час оформлення.</p>
 </div>
     <label>
         Тип бізнесу
