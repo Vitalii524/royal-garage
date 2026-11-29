@@ -377,3 +377,30 @@
     z-index: 5;
     cursor: pointer;
 }
+
+/* Public author links: consistent gold for both new and visited profiles. */
+.forum-topic-meta a:link,
+.forum-topic-meta a:visited {
+    color: #e8c56a;
+    font-weight: 600;
+    text-decoration: none;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+}
+
+.forum-topic-meta a:hover,
+.forum-topic-meta a:focus-visible {
+    color: #ffe2a0;
+    text-decoration: underline;
+}
+
+.forum-topic-meta a:active {
+    color: #f0bd55;
+    text-decoration: underline;
+}
+
+.forum-topic-meta a:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+    border-radius: 2px;
+}
