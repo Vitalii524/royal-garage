@@ -6,6 +6,7 @@ const { Pool } = require("pg");
 const bcrypt = require("bcrypt");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
+const { applyBusinessLaunchOffer, listingAllowance } = require("./promotion-allowances");
 const getSiteAnalytics = require("./site-analytics");
 const { prepareMedia, saveMedia, installMedia } = require("./service-media");
 
@@ -5123,7 +5124,9 @@ app.post(
             listingClient = await pool.connect();
             await listingClient.query("BEGIN");
             const freeListingUser = await listingClient.query(
-                `SELECT account_type, is_first_member, free_market_listings_used FROM users WHERE id = $1 FOR UPDATE`,
+                `SELECT account_type, is_first_member, free_market_listings_used, free_listing_usage_year,
+                        EXTRACT(YEAR FROM NOW() AT TIME ZONE 'Europe/Kyiv')::integer AS current_year
+                 FROM users WHERE id = $1 FOR UPDATE`,
                 [req.user.userId]
             );
             if (!freeListingUser.rows.length) {
@@ -5263,12 +5266,8 @@ if (
         null;
 }
 
-            // Automatic free allowance: first listing for everyone, three total for
-            // the first 100 verified members. The locked user row prevents double claims.
-            const freeListingLimit = freeListingUser.rows[0].is_first_member ? 3 : 1;
-            const freeListingUsed = Number(freeListingUser.rows[0].free_market_listings_used || 0);
-            const grantFreeListing = listingStatus === "pending_payment" &&
-                freeListingUsed < freeListingLimit;
+            const allowance = listingAllowance(freeListingUser.rows[0]);
+            const grantFreeListing = listingStatus === "pending_payment" && allowance.used < allowance.limit;
             if (grantFreeListing) {
                 listingStatus = "active";
                 publishedAt = new Date();
@@ -5360,10 +5359,11 @@ if (
             if (grantFreeListing) {
                 await listingClient.query(
                     `UPDATE users
-                     SET free_market_listings_used = free_market_listings_used + 1,
+                     SET free_market_listings_used = $2,
+                         free_listing_usage_year = $3,
                          first_free_listing_used = TRUE
                      WHERE id = $1`,
-                    [req.user.userId]
+                    [req.user.userId, allowance.used + 1, allowance.year]
                 );
             }
             await listingClient.query("COMMIT");
@@ -8475,6 +8475,7 @@ app.post(["/api/register", "/api/business/register"], async (req, res) => {
         );
 
         if (normalizedAccountType === "business") {
+            const businessId = crypto.randomUUID();
             await client.query(
                 `
                 INSERT INTO business_profiles (
@@ -8492,7 +8493,7 @@ app.post(["/api/register", "/api/business/register"], async (req, res) => {
                 VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW() + INTERVAL '3 months', $8)
                 `,
                 [
-                    crypto.randomUUID(),
+                    businessId,
                     userId,
                     businessTypeRow.id,
                     planRow.id,
@@ -8502,6 +8503,7 @@ app.post(["/api/register", "/api/business/register"], async (req, res) => {
                     !["auto_shop","wholesale"].includes(businessTypeRow.code)
                 ]
             );
+            await applyBusinessLaunchOffer(client, businessId, businessTypeRow.code);
         }
 
         const newUser = userResult.rows[0];
@@ -9834,6 +9836,7 @@ app.post("/api/admin/users/:id/convert-to-business", requireAuth, requireBusines
             [businessId, user.id, type.rows[0].id, plan.rows[0].id, resolvedContentType,
                 businessName, user.phone, !["auto_shop", "wholesale"].includes(category)]
         );
+        await applyBusinessLaunchOffer(client, businessId, category);
         await client.query("UPDATE users SET account_type='business' WHERE id=$1", [user.id]);
         await client.query(`
             INSERT INTO admin_business_audit
