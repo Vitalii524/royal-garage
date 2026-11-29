@@ -137,7 +137,7 @@ window.mountGaragePosts = function(root, ownerId, isOwner, atelier = false, busi
      },options);
      action("Видалити",async()=>{if(window.confirm("Видалити цю публікацію з профілю та форуму?"))await request(endpoint,"DELETE");},options);
     }
-    feed.append(card);
+    feed.append(card);window.RGPostViews?.attach(card,post.id,toolbar);
    }
   }catch(error){status.textContent=error.message;}
  }

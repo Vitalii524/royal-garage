@@ -4929,6 +4929,8 @@ function marketViewCookieId(req, res) {
     return nextId;
 }
 
+require("./post-views").installPostViews({app,pool,jwt,secret:()=>process.env.JWT_SECRET,guestId:marketViewCookieId});
+
 app.get(
     "/api/market/listings/:listingId/views",
     requireAuth,
