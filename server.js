@@ -10,6 +10,8 @@ const { applyBusinessLaunchOffer, listingAllowance } = require("./promotion-allo
 const getSiteAnalytics = require("./site-analytics");
 const { prepareMedia, saveMedia, installMedia } = require("./service-media");
 
+const { authorUrl: forumAuthorUrl, authorArchive: renderAuthorArchive } = require("./forum-seo");
+
 const { recordProposal } = require("./editorial-proposals");
 const { AccessChangeError, parseAccessChange, changeBusinessAccess } = require("./admin-business-access");
 
@@ -390,6 +392,7 @@ app.get(
                     WHERE
                         bp.is_deleted = FALSE
                         AND u.account_disabled = FALSE
+                        AND ${PUBLIC_BUSINESS_MODERATION}
                         AND sp.is_active = TRUE
                         AND (
                             bp.complimentary_subscription = TRUE
@@ -405,10 +408,11 @@ app.get(
             const forumTopicsResult =
                 await pool.query(`
                     SELECT
-                        id,
-                        updated_at
-                    FROM forum_topics
-                    ORDER BY updated_at DESC
+                        t.id,
+                        t.updated_at
+                    FROM forum_topics t JOIN users u ON u.id=t.user_id
+                    WHERE NOT u.account_disabled AND t.category NOT LIKE 'club:%'
+                    ORDER BY t.updated_at DESC
                 `);
 
             const baseUrl =
@@ -419,7 +423,10 @@ app.get(
                     "/market.html",
                     "/forum.html",
                     "/businesses.html",
-                    "/handmade.html"
+                    "/handmade.html",
+                    "/about.html",
+                    "/products.html",
+                    "/payment-info.html"
                 ];
 
             const staticXml =
@@ -777,6 +784,7 @@ app.get(
                     "utf8"
                 );
 
+            if (listingId && !UUID_PATTERN.test(listingId)) return res.status(404).set("X-Robots-Tag","noindex").send("Оголошення не знайдено.");
             if (!listingId) {
                 return res
                     .status(400)
@@ -813,12 +821,12 @@ app.get(
 
             if (result.rows.length === 0) {
                 html = html.replace(
-                    /<title>[\s\S]*?<\/title>/i,
+                    /<title\b[^>]*>[\s\S]*?<\/title>/i,
                     "<title>Оголошення не знайдено | Royal Garage</title>"
                 );
 
                 html = html.replace(
-                    /<meta\s+name=["']robots["'][^>]*>/i,
+                    /<meta\b[^>]*name=["']robots["'][^>]*>/i,
                     ""
                 );
 
@@ -1035,19 +1043,19 @@ app.get(
             */
 
             html = html.replace(
-                /<title>[\s\S]*?<\/title>/i,
+                /<title\b[^>]*>[\s\S]*?<\/title>/i,
                 `<title>${escapeSeoHtml(
                     title
                 )}</title>`
             );
 
             html = html.replace(
-                /<meta\s+name=["']description["'][^>]*>/i,
+                /<meta\b[^>]*name=["']description["'][^>]*>/i,
                 ""
             );
 
             html = html.replace(
-                /<meta\s+name=["']robots["'][^>]*>/i,
+                /<meta\b[^>]*name=["']robots["'][^>]*>/i,
                 ""
             );
 
@@ -1285,10 +1293,11 @@ app.get(
                 Його Google індексувати не треба.
             */
 
+            if (ownerId && !UUID_PATTERN.test(ownerId)) return res.status(404).set("X-Robots-Tag","noindex").send("Бізнес не знайдено.");
             if (!ownerId) {
                 html =
                     html.replace(
-                        /<meta\s+name=["']robots["'][^>]*>/i,
+                        /<meta\b[^>]*name=["']robots["'][^>]*>/i,
                         ""
                     );
 
@@ -1371,7 +1380,7 @@ app.get(
             ) {
                 html =
                     html.replace(
-                        /<title>[\s\S]*?<\/title>/i,
+                        /<title\b[^>]*>[\s\S]*?<\/title>/i,
                         "<title>Бізнес не знайдено | Royal Garage</title>"
                     );
 
@@ -1557,7 +1566,7 @@ app.get(
 
             html =
                 html.replace(
-                    /<title>[\s\S]*?<\/title>/i,
+                    /<title\b[^>]*>[\s\S]*?<\/title>/i,
                     `<title>${escapeSeoHtml(
                         title
                     )}</title>`
@@ -1565,13 +1574,13 @@ app.get(
 
             html =
                 html.replace(
-                    /<meta\s+name=["']description["'][^>]*>/i,
+                    /<meta\b[^>]*name=["']description["'][^>]*>/i,
                     ""
                 );
 
             html =
                 html.replace(
-                    /<meta\s+name=["']robots["'][^>]*>/i,
+                    /<meta\b[^>]*name=["']robots["'][^>]*>/i,
                     ""
                 );
 
@@ -1733,6 +1742,15 @@ app.get(
                     "utf8"
                 );
 
+            const authorId=String(req.query.authorId||"").trim();
+            if (!topicId && authorId) {
+                if (!UUID_PATTERN.test(authorId)) return res.status(404).set("X-Robots-Tag","noindex").send("Автора не знайдено.");
+                const author=await pool.query("SELECT id,name FROM users WHERE id=$1 AND NOT account_disabled AND EXISTS (SELECT 1 FROM forum_topics WHERE user_id=users.id AND category NOT LIKE 'club:%')",[authorId]);
+                if (!author.rowCount) return res.status(404).set("X-Robots-Tag","noindex").send("Автора не знайдено.");
+                const posts=await pool.query("SELECT id,title,content FROM forum_topics WHERE user_id=$1 AND category NOT LIKE 'club:%' ORDER BY created_at DESC LIMIT 100",[authorId]);
+                return res.type("html").send(renderAuthorArchive(html,author.rows[0],posts.rows));
+            }
+            if (topicId && !UUID_PATTERN.test(topicId)) return res.status(404).set("X-Robots-Tag","noindex").send("Тему не знайдено.");
             if (!topicId) {
                 return res
                     .type("html")
@@ -1750,11 +1768,13 @@ app.get(
                         t.attachment,
                         t.created_at,
                         t.updated_at,
+                        u.id AS author_id,
+                        EXISTS (SELECT 1 FROM business_profiles bp WHERE bp.owner_id=u.id AND NOT bp.is_deleted AND ${PUBLIC_BUSINESS_MODERATION}) AS has_public_business,
                         u.name AS author_name
                     FROM forum_topics t
                     JOIN users u
                         ON u.id = t.user_id
-                    WHERE t.id = $1
+                    WHERE t.id = $1 AND NOT u.account_disabled AND t.category NOT LIKE 'club:%'
                     LIMIT 1
                     `,
                     [
@@ -1767,7 +1787,7 @@ app.get(
             ) {
                 html =
                     html.replace(
-                        /<title>[\s\S]*?<\/title>/i,
+                        /<title\b[^>]*>[\s\S]*?<\/title>/i,
                         "<title>Тему не знайдено | Royal Garage</title>"
                     );
 
@@ -1843,14 +1863,14 @@ app.get(
                 "@context":
                     "https://schema.org",
 
-                "@type":
-                    "DiscussionForumPosting",
+                "@type": String(topic.author_id) === EDITORIAL_OWNER_ID ? "Article" : "DiscussionForumPosting",
 
                 "headline":
                     topicTitle,
 
-                "articleBody":
-                    topicText,
+                "text": topicText,
+                "articleBody": topicText,
+                "mainEntityOfPage": canonical,
 
                 "url":
                     canonical,
@@ -1866,11 +1886,10 @@ app.get(
                     ).toISOString(),
 
                 "author": {
-                    "@type":
-                        "Person",
+                    "@type": topic.has_public_business ? "Organization" : "Person",
 
-                    "name":
-                        authorName
+                    "name": authorName,
+                    "url": forumAuthorUrl(topic)
                 },
 
                 "isPartOf": {
@@ -1896,7 +1915,7 @@ app.get(
 
             html =
                 html.replace(
-                    /<title>[\s\S]*?<\/title>/i,
+                    /<title\b[^>]*>[\s\S]*?<\/title>/i,
                     `<title>${escapeSeoHtml(
                         title
                     )}</title>`
@@ -2038,9 +2057,7 @@ ${forumPostingSchemaJson}
 
         <div class="forum-topic-meta">
             <span>
-                👤 ${escapeSeoHtml(
-                    authorName
-                )}
+                👤 <a href="${escapeSeoHtml(forumAuthorUrl(topic))}">${escapeSeoHtml(authorName)}</a>
             </span>
         </div>
     </article>
@@ -2355,7 +2372,7 @@ async function renderMarketCategoryPage(
         );
 
         html = html.replace(
-            /<meta\s+name=["']description["'][^>]*>/i,
+            /<meta\b[^>]*name=["']description["'][^>]*>/i,
             ""
         );
 
@@ -2533,6 +2550,11 @@ app.get("/handmade.html", async (req, res, next) => {
     next();
 });
 
+// Account screens have no public search content; authorization remains unchanged.
+app.use((req, res, next) => {
+    if (/^\/(?:profile|chat|notifications|reset-password|royal-auto-admin|crm|crm-work-order)\.html$/.test(req.path)) res.set("X-Robots-Tag", "noindex, follow");
+    next();
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 /* =========================
@@ -9489,6 +9511,7 @@ app.get("/api/forum/topics", async (req, res) => {
                 t.updated_at,
                 u.id AS user_id,
                 u.name AS author_name,
+                EXISTS (SELECT 1 FROM business_profiles bp WHERE bp.owner_id=u.id AND NOT bp.is_deleted AND ${PUBLIC_BUSINESS_MODERATION}) AS has_public_business,
                 COALESCE((SELECT json_agg(l.user_id) FROM forum_topic_likes l WHERE l.topic_id=t.id),'[]'::json) AS like_user_ids,
                 (SELECT COUNT(*)::int FROM forum_follows f WHERE f.author_id=u.id) AS followers_count,
 
@@ -9531,7 +9554,7 @@ app.get("/api/forum/topics", async (req, res) => {
 
         res.json({
             ok: true,
-            topics: result.rows
+            topics: result.rows.map(topic => ({...topic, author_url: forumAuthorUrl(topic)}))
         });
 
     } catch (error) {

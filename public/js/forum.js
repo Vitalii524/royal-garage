@@ -121,6 +121,7 @@ async function loadForumTopics() {
 
                 authorName:
                     topic.author_name,
+                authorUrl: topic.author_url || '/forum.html?authorId='+encodeURIComponent(topic.user_id),
 
                 title:
                     topic.title,
@@ -150,6 +151,7 @@ async function loadForumTopics() {
         );
 
         renderForumTopics();
+        if (new URLSearchParams(location.search).has('authorId')) document.getElementById('forumSeoTopic')?.remove();
 
         const urlParams =
     new URLSearchParams(
@@ -648,6 +650,7 @@ function renderForumTopics() {
                 topic.category === selectedCategory;
 
             return (
+                (!new URLSearchParams(location.search).get('authorId') || String(topic.authorId) === new URLSearchParams(location.search).get('authorId')) &&
                 matchesSearch &&
                 matchesCategory
             );
@@ -715,9 +718,7 @@ function renderForumTopics() {
 
                 <span>
                     👤
-                    ${escapeForumHtml(
-                        topic.authorName
-                    )}
+                    <a href="${escapeForumHtml(topic.authorUrl)}">${escapeForumHtml(topic.authorName)}</a>
                 </span>
 
                 <span>
@@ -869,9 +870,7 @@ function openTopicView(topicId) {
 
             <span>
                 👤
-                ${escapeForumHtml(
-                    topic.authorName
-                )}
+                <a href="${escapeForumHtml(topic.authorUrl)}">${escapeForumHtml(topic.authorName)}</a>
             </span>
 
             <span>
