@@ -1,3 +1,8 @@
+// Limit PostgreSQL WebAssembly compilation memory on the free sandbox instance.
+const memoryFlags = ["--max-old-space-size=96", "--no-wasm-tier-up", "--wasm-num-compilation-tasks=1", "--liftoff-only"];
+if (process.env.RENDER_EXTERNAL_URL && !memoryFlags.every((flag) => process.execArgv.includes(flag))) {
+    process.execve(process.execPath, [process.execPath, ...memoryFlags, __filename], process.env);
+}
 const express = require("express");
 const { PGlite } = require("@electric-sql/pglite");
 const { randomUUID, timingSafeEqual } = require("node:crypto");
@@ -11,7 +16,7 @@ async function start() {
         process.env.MONO_CHECKOUT_ENABLED === "true") throw new Error("Invalid isolated sandbox configuration.");
 
     const env = { ...process.env, MONO_TEST_ORIGIN: origin, MONO_ISOLATED_DATABASE: "true" };
-    const db = new PGlite("/tmp/royal-mono-sandbox-postgres");
+    const db = new PGlite();
     await db.exec(`
         CREATE TABLE IF NOT EXISTS market_listings (id uuid PRIMARY KEY,owner_id uuid,status text,
             published_at timestamptz,expires_at timestamptz,updated_at timestamptz);
