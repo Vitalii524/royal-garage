@@ -1222,7 +1222,7 @@ async function royalPaymentEndpoint(service) {
 function redirectMonoCheckout(payment) {
     if (payment?.provider !== "mono") return false;
     const url = new URL(payment.checkoutUrl);
-    if (url.origin !== "https://pay.mbnk.biz") throw new Error("Некоректна адреса оплати.");
+    if (!["https://pay.mbnk.biz", "https://pay.monobank.ua"].includes(url.origin) || url.username || url.password) throw new Error("Некоректна адреса оплати.");
     location.assign(url.href);
     return true;
 }

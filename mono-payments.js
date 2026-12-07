@@ -223,14 +223,8 @@ function installMono({ app, pool, requireAuth, origin, env = process.env, fetchB
                 merchantPaymInfo: { reference: id, destination: price.description }
             });
             const page = new URL(result.pageUrl);
-            const sandbox = monoMode(env, origin) === "test";
-            const bankOrigin = page.origin === "https://pay.mbnk.biz" || (sandbox &&
-                page.protocol === "https:" && !page.port &&
-                /(?:^|\.)(mbnk\.biz|monobank\.ua|mbnk\.app)$/.test(page.hostname));
-            if (!bankOrigin || page.username || page.password || typeof result.invoiceId !== "string" || !result.invoiceId) {
-                if (sandbox) console.warn("mono sandbox checkout response rejected", {
-                    hostname: page.hostname, hasInvoiceId: typeof result.invoiceId === "string" && Boolean(result.invoiceId)
-                });
+            if (!["https://pay.mbnk.biz", "https://pay.monobank.ua"].includes(page.origin) ||
+                page.username || page.password || typeof result.invoiceId !== "string" || !result.invoiceId) {
                 fail(502, "Некоректна відповідь mono.");
             }
             const { rows: [created] } = await db.query(
