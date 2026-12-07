@@ -1869,9 +1869,11 @@ serviceHistoryButton.addEventListener(
                 створюємо оплату LiqPay.
             */
 
-            const paymentResponse =
+            const endpoint = await royalPaymentEndpoint("history");
+    if (!endpoint) return;
+    const paymentResponse =
                 await fetch(
-                    "/api/payments/liqpay/history",
+                    endpoint,
                     {
                         method: "POST",
 
@@ -1906,7 +1908,9 @@ serviceHistoryButton.addEventListener(
                 data + signature через POST.
             */
 
-            const form =
+            if (redirectMonoCheckout(paymentData)) return;
+
+    const form =
                 document.createElement(
                     "form"
                 );

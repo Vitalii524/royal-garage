@@ -4906,9 +4906,11 @@ if (
 }
 
 
-const paymentResponse =
+const endpoint = await royalPaymentEndpoint("listing");
+    if (!endpoint) return;
+    const paymentResponse =
     await fetch(
-        "/api/payments/liqpay/listing",
+        endpoint,
         {
             method: "POST",
 
@@ -4943,7 +4945,9 @@ if (!paymentResponse.ok) {
 }
 
 
-const form =
+if (redirectMonoCheckout(paymentData)) return;
+
+    const form =
     document.createElement(
         "form"
     );

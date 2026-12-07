@@ -227,6 +227,8 @@ const {
     liqpaySignature, readLiqPayCallback, isLiveLiqPaySuccess, availablePaymentProviders
 } = require("./payment-providers");
 
+const { installMono, monoEnabled } = require("./mono-payments");
+
 function createLiqPaySignature(data) {
     return liqpaySignature(LIQPAY_PRIVATE_KEY, data);
 }
@@ -237,7 +239,9 @@ function requireLiqPayCheckout(req, res, next) {
 }
 
 app.get("/api/payments/providers", (_req, res) => {
-    res.set("Cache-Control", "no-store").json({ providers: availablePaymentProviders(process.env) });
+    const providers = availablePaymentProviders(process.env);
+    if (monoEnabled(process.env, PUBLIC_ORIGIN)) providers.push({ id: "mono", name: "plata by mono", test: true });
+    res.set("Cache-Control", "no-store").json({ providers });
 });
 
     const pool = new Pool({
@@ -315,6 +319,8 @@ const databaseReady = pool.query(`
     LIMIT 0
 `);
 
+app.use("/api/payments/mono/callback", express.raw({ type: "application/json", limit: "64kb" }));
+
 // Larger payloads only for service media; base64 expands the 100 MiB attachment batch.
 app.use(["/api/crm/work-orders/:id/media", "/api/businesses/:ownerId/requests"], express.json({ limit: "140mb" }));
 
@@ -329,6 +335,8 @@ app.use(
         extended: false
     })
 );
+
+installMono({ app, pool, requireAuth, origin: PUBLIC_ORIGIN });
 
 const notificationCenter = require('./notifications').installNotifications({
     app, pool, requireAuth, databaseReady, sendPush: forumSendPush

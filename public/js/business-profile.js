@@ -1313,10 +1313,12 @@
         $("businessPlanButton").addEventListener("click", async () => {
             if (!state.profile?.planId || state.profile.complimentarySubscription) return;
             try {
-                const data = await api("/api/payments/liqpay/create", {
+                const endpoint = await royalPaymentEndpoint("business");
+                if (!endpoint) return;
+                const data = await api(endpoint, {
                     method: "POST", body: JSON.stringify({ planId: state.profile.planId })
                 });
-                submitRegistrationLiqPay(data);
+                if (!redirectMonoCheckout(data)) submitRegistrationLiqPay(data);
             } catch (error) {
                 alert(error.message);
             }

@@ -1399,9 +1399,11 @@ function configureChatButton(
             elements.unlockHistoryButton.onclick =
                 async () => {
                     try {
-                        const paymentResponse =
+                        const endpoint = await royalPaymentEndpoint("history");
+    if (!endpoint) return;
+    const paymentResponse =
                             await fetch(
-                                "/api/payments/liqpay/history",
+                                endpoint,
                                 {
                                     method:
                                         "POST",
@@ -1431,7 +1433,9 @@ function configureChatButton(
                             );
                         }
 
-                        const form =
+                        if (redirectMonoCheckout(paymentData)) return;
+
+    const form =
                             document.createElement(
                                 "form"
                             );

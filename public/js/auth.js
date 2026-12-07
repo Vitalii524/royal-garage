@@ -1187,3 +1187,62 @@ document.addEventListener(
         renderAuthArea();
     }
 );
+
+async function royalPaymentEndpoint(service) {
+    const legacy = service === "business" ? "create" : service;
+    const providers = await fetch("/api/payments/providers").then((response) => response.json()).catch(() => null);
+    if (!providers?.providers?.some((provider) => provider.id === "mono" && provider.test)) {
+        return "/api/payments/liqpay/" + legacy;
+    }
+    const dialog = document.createElement("dialog");
+    dialog.style.cssText = "padding:24px;border:0;border-radius:16px;color:#161616;background:#fff;max-width:calc(100vw - 32px)";
+    const label = document.createElement("p");
+    label.textContent = "Тестова оплата · Використайте лише тестову картку.";
+    const button = document.createElement("button");
+    button.textContent = "Оплатити";
+    button.style.cssText = "background:#000;color:#fff;border:0;border-radius:12px;padding:12px 24px;cursor:pointer";
+    const cancel = document.createElement("button");
+    cancel.textContent = "Скасувати";
+    cancel.style.marginInlineStart = "12px";
+    dialog.append(label, button, cancel);
+    document.body.append(dialog);
+    const selected = await new Promise((resolve) => {
+        button.onclick = () => dialog.close("pay");
+        cancel.onclick = () => dialog.close("cancel");
+        dialog.addEventListener("close", () => resolve(dialog.returnValue === "pay"), { once: true });
+        dialog.showModal();
+    });
+    dialog.remove();
+    return selected ? "/api/payments/mono/" + service : null;
+}
+
+function redirectMonoCheckout(payment) {
+    if (payment?.provider !== "mono") return false;
+    const url = new URL(payment.checkoutUrl);
+    if (url.origin !== "https://pay.mbnk.biz") throw new Error("Некоректна адреса оплати.");
+    location.assign(url.href);
+    return true;
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+    const order = new URLSearchParams(location.search).get("monoOrder");
+    const token = localStorage.getItem("royalGarageToken");
+    if (!order || !token || !/^[a-f0-9-]{36}$/i.test(order)) return;
+    try {
+        const response = await fetch("/api/payments/mono/status/" + order, { headers: { Authorization: "Bearer " + token } });
+        if (!response.ok) return;
+        const { state } = await response.json();
+        const banner = document.createElement("p");
+        banner.setAttribute("role", "status");
+        banner.style.cssText = "padding:12px;text-align:center";
+        banner.textContent = ({
+            success: "Тестову оплату підтверджено.",
+            failure: "Тестову оплату відхилено.",
+            expired: "Термін дії тестового рахунку минув.",
+            reversed: "Тестову оплату повернуто."
+        })[state] || "Очікуємо підтвердження тестової оплати від банку.";
+        (document.querySelector("main") || document.body).prepend(banner);
+    } catch {
+        // The return page never activates a service.
+    }
+});
