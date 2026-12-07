@@ -20,28 +20,52 @@ Royal Garage приймає разову оплату власних цифро�
 
 ### Ізольований тестовий запуск
 
-1. Розгорніть тестову гілку на окремому Render-сервісі з окремою PostgreSQL.
-   Спочатку застосуйте штатну схему, потім явно виконайте
-   `migrations/20261207-mono-orders.sql`. Міграція на старті не виконується.
-2. У Render Environment тестового сервісу встановіть `PUBLIC_ORIGIN` та
-   `MONO_TEST_ORIGIN` в один і той самий HTTPS origin, `MONO_TEST_ENABLED=true`
-   і `MONO_TEST_TOKEN` з тестового кабінету mono. Не вмикайте
-   `LIQPAY_CHECKOUT_ENABLED` на цьому сервісі.
-3. З тестовою карткою перевірте успіх та відхилення, а для прострочення відкрийте
-   статус після завершення строку рахунку. Повернення на сайт відображає статус.
-   Якщо банк не надсилає webhook прострочення, його зчитує сервер через API.
-   API-статус успіху без підписаного webhook не активує послугу.
-4. Локальний тест з інсталяцією `@electric-sql/pglite@0.6.2` в окрему папку
-   запускається як `NODE_PATH=<шлях-до-node_modules> node --test tests/mono-payments.cjs`.
-   У NODE_PATH мають бути доступні PGlite та Express. Тест використовує локальний
-   симулятор банку, згенерований ECDSA-ключ і одноразову базу PostgreSQL у WASM.
+Окремий сервіс запускає `scripts/mono-sandbox.cjs`, застосовує
+`migrations/20261207-mono-orders.sql` до вбудованої PostgreSQL (PGlite) і
+працює із синтетичними даними. База тимчасова й може очищатися при редеплої.
+Сервіс відмовляється стартувати, якщо задано `DATABASE_URL` або робочі параметри mono.
 
-### Погодження робочого запуску
+У Render Environment тестового сервісу додайте лише тестовий банківський секрет
+`MONO_TEST_TOKEN`. `MONO_TEST_ENABLED=true` вмикає sandbox, а адреса та ознака
+ізольованої бази встановлюються самим тестовим процесом. Для діагностики
+GET `/` повертає `token_required` або `configured`. Другий статус означає
+наявність змінної, а дійсність токена перевіряється запитом до банку.
 
-Зарезервована назва робочого секрету в Render — `MONO_API_TOKEN`. Поточна
-реалізація читає лише `MONO_TEST_TOKEN`, а ввімкнення її на royalgarage.com.ua
-заблоковано. Підключення робочого секрету до адаптера, застосування міграції
-на production і запуск потребують окремого погодження після інтеграційного
-тесту в кабінеті mono.
+Заголовок `Authorization: Bearer <MONO_SANDBOX_ACCESS_KEY>` відкриває службові
+тестові дії. Ключ не передається в URL або банку.
+
+1. POST `/sandbox/fixtures` створює синтетичні оголошення та бізнес-профіль.
+2. POST `/api/payments/mono/listing` або `/history` з `listingId`,
+   чи `/business` з `planId`, створює рахунок. Потрібен заголовок
+   `Origin` із HTTPS-адресою тестового сервісу. Платіжна сторінка повертається
+   в `checkoutUrl`. Використовуйте лише тестові картки.
+3. GET `/api/payments/mono/status/<orderId>` звіряє статус. Прострочений
+   рахунок може не мати webhook. GET `/sandbox/orders/<orderId>` показує
+   стан активації. Повернення з банку не активує послугу.
+4. POST `/sandbox/replay/<orderId>` повторно надсилає оригінальний успішний
+   підписаний webhook, отриманий в поточному процесі. Повтор не має змінити
+   час активації чи строк доступу.
+
+Локально встановіть `@electric-sql/pglite@0.6.2` та Express в окремий каталог,
+після чого виконайте `NODE_PATH=<шлях-до-node_modules> node --test tests/mono-payments.cjs tests/promotion-allowances.cjs`.
+Цей тест використовує симулятор банку, ECDSA-підпис та окрему PostgreSQL.
+
+### Production після погодження
+
+1. Перевірити sandbox і зробити резервну копію production PostgreSQL.
+2. При `MONO_CHECKOUT_ENABLED=false` випустити погоджений коміт. Застосувати
+   `migrations/20261207-mono-orders.sql` в узгоджене вікно до production
+   PostgreSQL вручну. Наприклад, у дозволеній консолі
+   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f migrations/20261207-mono-orders.sql`.
+   Перевірити наявність таблиці та унікального індексу.
+3. На production Render встановити `PUBLIC_ORIGIN=https://royalgarage.com.ua`
+   і робочий секрет `MONO_API_TOKEN`. Тестовий токен зберігати лише на sandbox.
+4. Після погодження запустити `MONO_CHECKOUT_ENABLED=true`. Використовувати один
+   активний checkout на середовище. Для запуску mono
+   `LIQPAY_CHECKOUT_ENABLED` має лишатися вимкненим. Інтеграція LiqPay
+   зберігається, а старі callbacks продовжують оброблятись.
+5. Перевірити GET `/api/payments/providers` на робочому домені.
+   Для відкату приховати checkout перемикачем `MONO_CHECKOUT_ENABLED=false`
+   і звірити незавершені рахунки в кабінеті mono, перш ніж відновлювати оплату.
 
 [API mono](https://monobank.ua/api-docs/acquiring) · [Брендбук](https://monobank.ua/knowledge-base/acquiring/online/brandbook)

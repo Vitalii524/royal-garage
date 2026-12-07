@@ -5,15 +5,21 @@ const BANK = "https://api.monobank.ua";
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const FINAL = new Set(["success", "failure", "expired", "reversed"]);
 
-function monoEnabled(env, origin) {
+const PRODUCTION_ORIGIN = "https://royalgarage.com.ua";
+
+function monoMode(env, origin) {
+    if (env.LIQPAY_CHECKOUT_ENABLED === "true") return null;
+    if (origin === PRODUCTION_ORIGIN) {
+        return env.MONO_CHECKOUT_ENABLED === "true" && env.MONO_API_TOKEN?.trim() ? "production" : null;
+    }
     try {
         const address = new URL(origin);
-        return env.MONO_TEST_ENABLED === "true" && Boolean(env.MONO_TEST_TOKEN?.trim()) &&
-            origin === env.MONO_TEST_ORIGIN && address.origin === origin &&
-            address.protocol === "https:" && !/(^|\.)royalgarage\.com\.ua$/i.test(address.hostname) &&
-            env.LIQPAY_CHECKOUT_ENABLED !== "true";
+        return env.MONO_TEST_ENABLED === "true" && env.MONO_ISOLATED_DATABASE === "true" &&
+            Boolean(env.MONO_TEST_TOKEN?.trim()) && origin === env.MONO_TEST_ORIGIN &&
+            address.origin === origin && address.protocol === "https:" &&
+            !/(^|\.)royalgarage\.com\.ua$/i.test(address.hostname) ? "test" : null;
     } catch {
-        return false;
+        return null;
     }
 }
 
@@ -137,15 +143,18 @@ function installMono({ app, pool, requireAuth, origin, env = process.env, fetchB
     async function bank(path, payload) {
         const response = await fetchBank(BANK + path, {
             method: payload ? "POST" : "GET", redirect: "error",
-            headers: { "X-Token": env.MONO_TEST_TOKEN, "Content-Type": "application/json" },
+            headers: { "X-Token": monoMode(env, origin) === "test" ? env.MONO_TEST_TOKEN : env.MONO_API_TOKEN, "Content-Type": "application/json" },
             body: payload ? JSON.stringify(payload) : undefined, signal: AbortSignal.timeout(7000)
         });
-        if (!response.ok) fail(502, "Тестовий еквайринг mono недоступний.");
+        if (!response.ok) fail(502, "Еквайринг mono недоступний.");
         return response.json();
     }
 
     const route = (action) => async (req, res) => {
-        if (!monoEnabled(env, origin)) return res.sendStatus(404);
+        const mode = monoMode(env, origin);
+        if (!mode || (mode === "production" && req.get("Host") !== new URL(PRODUCTION_ORIGIN).host)) {
+            return res.sendStatus(404);
+        }
         try {
             await action(req, res);
         } catch (error) {
@@ -226,4 +235,4 @@ function installMono({ app, pool, requireAuth, origin, env = process.env, fetchB
     }));
 }
 
-module.exports = { monoEnabled, validSignature, matches, applyPayment, installMono };
+module.exports = { monoMode, validSignature, matches, applyPayment, installMono };

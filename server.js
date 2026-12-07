@@ -227,7 +227,7 @@ const {
     liqpaySignature, readLiqPayCallback, isLiveLiqPaySuccess, availablePaymentProviders
 } = require("./payment-providers");
 
-const { installMono, monoEnabled } = require("./mono-payments");
+const { installMono, monoMode } = require("./mono-payments");
 
 function createLiqPaySignature(data) {
     return liqpaySignature(LIQPAY_PRIVATE_KEY, data);
@@ -238,9 +238,12 @@ function requireLiqPayCheckout(req, res, next) {
     return res.status(503).json({ ok: false, message: "Онлайн-оплата тимчасово недоступна." });
 }
 
-app.get("/api/payments/providers", (_req, res) => {
+app.get("/api/payments/providers", (req, res) => {
     const providers = availablePaymentProviders(process.env);
-    if (monoEnabled(process.env, PUBLIC_ORIGIN)) providers.push({ id: "mono", name: "plata by mono", test: true });
+    const mode = monoMode(process.env, PUBLIC_ORIGIN);
+    if (mode && req.get("Host") === new URL(PUBLIC_ORIGIN).host) {
+        providers.push({ id: "mono", name: "plata by mono", test: mode === "test" });
+    }
     res.set("Cache-Control", "no-store").json({ providers });
 });
 

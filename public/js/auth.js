@@ -1191,13 +1191,16 @@ document.addEventListener(
 async function royalPaymentEndpoint(service) {
     const legacy = service === "business" ? "create" : service;
     const providers = await fetch("/api/payments/providers").then((response) => response.json()).catch(() => null);
-    if (!providers?.providers?.some((provider) => provider.id === "mono" && provider.test)) {
+    const mono = providers?.providers?.find((provider) => provider.id === "mono");
+    if (!mono) {
         return "/api/payments/liqpay/" + legacy;
     }
     const dialog = document.createElement("dialog");
     dialog.style.cssText = "padding:24px;border:0;border-radius:16px;color:#161616;background:#fff;max-width:calc(100vw - 32px)";
     const label = document.createElement("p");
-    label.textContent = "Тестова оплата · Використайте лише тестову картку.";
+    label.textContent = mono.test
+        ? "Тестова оплата · Використайте лише тестову картку."
+        : "Разова оплата через plata by mono.";
     const button = document.createElement("button");
     button.textContent = "Оплатити";
     button.style.cssText = "background:#000;color:#fff;border:0;border-radius:12px;padding:12px 24px;cursor:pointer";
@@ -1236,11 +1239,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         banner.setAttribute("role", "status");
         banner.style.cssText = "padding:12px;text-align:center";
         banner.textContent = ({
-            success: "Тестову оплату підтверджено.",
-            failure: "Тестову оплату відхилено.",
-            expired: "Термін дії тестового рахунку минув.",
-            reversed: "Тестову оплату повернуто."
-        })[state] || "Очікуємо підтвердження тестової оплати від банку.";
+            success: "Оплату підтверджено.",
+            failure: "Оплату відхилено.",
+            expired: "Термін дії рахунку минув.",
+            reversed: "Оплату повернуто."
+        })[state] || "Очікуємо підтвердження оплати від банку.";
         (document.querySelector("main") || document.body).prepend(banner);
     } catch {
         // The return page never activates a service.

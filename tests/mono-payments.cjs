@@ -4,7 +4,7 @@ const { generateKeyPairSync, randomUUID, sign } = require("node:crypto");
 const { readFileSync } = require("node:fs");
 const { PGlite } = require("@electric-sql/pglite");
 const express = require("express");
-const { installMono, monoEnabled } = require("../mono-payments");
+const { installMono, monoMode } = require("../mono-payments");
 
 test("isolated PostgreSQL: mono checkout, signed callback and final status", async (t) => {
     const db = new PGlite();
@@ -23,10 +23,18 @@ test("isolated PostgreSQL: mono checkout, signed callback and final status", asy
     const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
     const bankKey = Buffer.from(publicKey.export({ type: "spki", format: "pem" })).toString("base64");
     const origin = "https://royal-staging.example";
-    const env = { MONO_TEST_ENABLED: "true", MONO_TEST_ORIGIN: origin, MONO_TEST_TOKEN: "fake-sandbox-token" };
-    assert.equal(monoEnabled(env, "https://royalgarage.com.ua"), false);
-    assert.equal(monoEnabled({ ...env, MONO_TEST_TOKEN: "" }, origin), false);
-    assert.equal(monoEnabled({ ...env, LIQPAY_CHECKOUT_ENABLED: "true" }, origin), false);
+    const env = { MONO_TEST_ENABLED: "true", MONO_TEST_ORIGIN: origin, MONO_ISOLATED_DATABASE: "true", MONO_TEST_TOKEN: "fake-sandbox-token" };
+    assert.equal(monoMode(env, "https://royalgarage.com.ua"), null);
+    assert.equal(monoMode({ ...env, MONO_TEST_TOKEN: "" }, origin), null);
+    assert.equal(monoMode({ ...env, LIQPAY_CHECKOUT_ENABLED: "true" }, origin), null);
+    assert.equal(monoMode(env, origin), "test");
+    assert.equal(monoMode({ ...env, MONO_ISOLATED_DATABASE: "false" }, origin), null);
+    const live = { MONO_CHECKOUT_ENABLED: "true", MONO_API_TOKEN: "fake-production-token" };
+    assert.equal(monoMode(live, "https://royalgarage.com.ua"), "production");
+    assert.equal(monoMode(live, origin), null);
+    assert.equal(monoMode({ ...live, MONO_CHECKOUT_ENABLED: "false" }, "https://royalgarage.com.ua"), null);
+    assert.equal(monoMode({ ...live, MONO_API_TOKEN: "", MONO_TEST_TOKEN: "fake-sandbox-token" },
+        "https://royalgarage.com.ua"), null);
     const buyer = randomUUID();
     const other = randomUUID();
     const app = express();
