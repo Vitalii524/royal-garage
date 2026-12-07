@@ -1,7 +1,7 @@
 const EMPTY_SERVICE_HISTORY = "У Royal Garage ще немає записів про обслуговування цього автомобіля";
 const PUBLIC_FLAGS = [true, "true", 1, "1"];
 
-async function loadListingHistory(db, listing) {
+async function loadListingHistory(db, listing, { includePrivate = false } = {}) {
     const vin = String(listing.vin || "").trim().toUpperCase();
     if (!vin) return null;
 
@@ -12,7 +12,7 @@ async function loadListingHistory(db, listing) {
     if (!car) return null;
 
     const services = Array.isArray(car.services)
-        ? car.services.filter((service) => PUBLIC_FLAGS.includes(service?.isPublic))
+        ? car.services.filter((service) => Boolean(service) && (includePrivate || PUBLIC_FLAGS.includes(service.isPublic)))
         : [];
     return { id: car.id, mileage: car.mileage, services };
 }

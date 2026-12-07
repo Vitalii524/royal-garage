@@ -7159,7 +7159,7 @@ app.get("/api/garage/history-access/:listingId", requireAuth, async (req, res) =
             [userId, listingId]
         )).rowCount > 0;
         const hasAccess = owner || paid;
-        const car = await loadListingHistory(pool, listing);
+        const car = await loadListingHistory(pool, listing, { includePrivate: owner });
         res.set("Cache-Control", "private, no-store").json({
             ok: true,
             hasHistory: Boolean(car?.services.length),

@@ -1785,10 +1785,10 @@ if (openChatButton) {
             });
             const history = await response.json();
             if (!response.ok) throw new Error(history.message || "Не вдалося перевірити історію.");
-            if (history.hasAccess && isListingOwner) {
-                location.assign(`profile.html?section=service&listingId=${listingId}`);
-            } else if (!history.hasHistory) {
+            if (!history.hasHistory) {
                 await showServiceHistoryDialog({ available: false });
+            } else if (history.hasAccess && isListingOwner) {
+                location.assign(`profile.html?section=service&listingId=${listingId}`);
             } else if (history.hasAccess) {
                 location.assign(`seller.html?sellerId=${encodeURIComponent(listingOwnerId)}&listingId=${listingId}#service-history`);
             } else if (!token) {
