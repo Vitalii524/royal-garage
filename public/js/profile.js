@@ -6440,11 +6440,12 @@ async function renderMyChats() {
 
         const historyResponse =
             await fetch(
-                `/api/garage/public-history/${
+                `/api/garage/history-access/${
                     encodeURIComponent(
                         listingId
                     )
-                }`
+                }`,
+                { headers: { Authorization: "Bearer " + localStorage.getItem("royalGarageToken") } }
             );
 
         const historyData =
@@ -6457,8 +6458,10 @@ async function renderMyChats() {
             );
         }
 
-        const matchingCar =
-            historyData.car;
+        const matchingCar = historyData.car;
+        if (!matchingCar?.services.length) {
+            throw new Error("Історія обслуговування цього автомобіля недоступна.");
+        }
 
         const publicServices =
             Array.isArray(

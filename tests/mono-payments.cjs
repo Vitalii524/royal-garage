@@ -10,7 +10,8 @@ test("isolated PostgreSQL: mono checkout, signed callback and final status", asy
     const db = new PGlite();
     t.after(() => db.close());
     await db.exec(`
-        CREATE TABLE market_listings (id uuid PRIMARY KEY,owner_id uuid,status text,published_at timestamptz,expires_at timestamptz,updated_at timestamptz);
+        CREATE TABLE market_listings (id uuid PRIMARY KEY,owner_id uuid,status text,vin text,published_at timestamptz,expires_at timestamptz,updated_at timestamptz);
+        CREATE TABLE garage_cars (id uuid PRIMARY KEY,owner_id uuid,vin text,mileage int,services jsonb);
         CREATE TABLE subscription_plans (id uuid PRIMARY KEY,is_active bool,price_uah numeric);
         CREATE TABLE business_profiles (id uuid PRIMARY KEY,owner_id uuid,subscription_plan_id uuid,
             complimentary_subscription bool,is_deleted bool,subscription_started_at timestamptz,subscription_expires_at timestamptz,updated_at timestamptz);
@@ -57,7 +58,7 @@ test("isolated PostgreSQL: mono checkout, signed callback and final status", asy
             assert.equal(body.webHookUrl, origin + "/api/payments/mono/callback");
             const invoiceId = "test-invoice-" + ++created;
             invoices.set(invoiceId, { invoiceId, ccy: 980, amount: body.amount, status: "created" });
-            return Response.json({ invoiceId, pageUrl: "https://pay.mbnk.biz/" + invoiceId });
+            return Response.json({ invoiceId, pageUrl: "https://pay.monobank.ua/" + invoiceId });
         }
     });
     const listener = await new Promise((resolve) => {
@@ -114,10 +115,21 @@ test("isolated PostgreSQL: mono checkout, signed callback and final status", asy
         assert.equal((await db.query("SELECT status FROM market_listings WHERE id=$1", [testOrder.target_id])).rows[0].status, "pending_payment");
     }
 
-    const history = await order("history", { listingId: await listing(other, "active") });
+    const historyListing = await listing(other, "active");
+    const invoicesBeforeHistory = created;
+    assert.equal((await post("history", { listingId: historyListing })).status, 409);
+    await db.query("UPDATE market_listings SET vin=$1 WHERE id=$2", ["TESTVIN", historyListing]);
+    await db.query("INSERT INTO garage_cars VALUES ($1,$2,$3,$4,$5)",
+        [randomUUID(), other, "testvin", 10000, JSON.stringify([{ isPublic: false }])]);
+    assert.equal((await post("history", { listingId: historyListing })).status, 409);
+    assert.equal(created, invoicesBeforeHistory);
+    await db.query("UPDATE garage_cars SET services=$1", [JSON.stringify([{ isPublic: true }, null])]);
+    const history = await order("history", { listingId: historyListing });
+    assert.equal(new URL(history.page_url).origin, "https://pay.monobank.ua");
     assert.equal(history.amount_minor, 5000);
     assert.equal((await callback({ ...invoices.get(history.invoice_id), status: "success", finalAmount: 5000 })).status, 200);
     assert.equal((await db.query("SELECT status FROM service_history_purchases")).rows[0].status, "paid");
+    assert.equal((await post("history", { listingId: historyListing })).status, 409);
 
     const plan = randomUUID();
     await db.query("INSERT INTO subscription_plans VALUES ($1,true,1500)", [plan]);

@@ -1188,10 +1188,65 @@ document.addEventListener(
     }
 );
 
+async function showServiceHistoryDialog({ available, mono = true }) {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-labelledby", "service-history-dialog-title");
+    dialog.style.cssText = "box-sizing:border-box;width:min(420px,calc(100vw - 32px));padding:24px;border:0;border-radius:16px;color:#161616;background:#fff";
+    const title = document.createElement("h2");
+    title.id = "service-history-dialog-title";
+    title.textContent = available ? "Історія обслуговування авто" : "Історія обслуговування поки недоступна";
+    const description = document.createElement("p");
+    description.textContent = available
+        ? "Відкрийте доступ до наявних записів про обслуговування цього автомобіля"
+        : "У Royal Garage ще немає записів про обслуговування цього автомобіля";
+    dialog.append(title, description);
+    if (available) {
+        const price = document.createElement("p");
+        price.textContent = mono ? "Разова оплата через plata by mono — 50 грн" : "Разова оплата — 50 грн";
+        dialog.append(price);
+    }
+    const confirm = document.createElement("button");
+    confirm.textContent = available ? "Оплатити 50 грн" : "Зрозуміло";
+    confirm.style.cssText = "background:#000;color:#fff;border:0;border-radius:12px;padding:12px 16px;cursor:pointer;margin:8px 8px 0 0";
+    confirm.onclick = () => dialog.close("confirm");
+    dialog.append(confirm);
+    if (available) {
+        const cancel = document.createElement("button");
+        cancel.textContent = "Скасувати";
+        cancel.style.cssText = "padding:10px;cursor:pointer;margin-top:8px";
+        cancel.onclick = () => dialog.close();
+        dialog.append(cancel);
+    }
+    document.body.append(dialog);
+    const confirmed = await new Promise((resolve) => {
+        dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+        dialog.showModal();
+    });
+    dialog.remove();
+    return confirmed;
+}
+
+async function startServiceHistoryCheckout(listingId, token) {
+    const endpoint = await royalPaymentEndpoint("history");
+    if (!endpoint) return;
+    const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ listingId })
+    });
+    const payment = await response.json();
+    if (!response.ok) throw new Error(payment.message || "Не вдалося створити оплату.");
+    if (!redirectMonoCheckout(payment)) submitRegistrationLiqPay(payment);
+}
+
 async function royalPaymentEndpoint(service) {
     const legacy = service === "business" ? "create" : service;
     const providers = await fetch("/api/payments/providers").then((response) => response.json()).catch(() => null);
     const mono = providers?.providers?.find((provider) => provider.id === "mono");
+    if (service === "history") {
+        if (!await showServiceHistoryDialog({ available: true, mono: Boolean(mono) })) return null;
+        return mono ? "/api/payments/mono/history" : "/api/payments/liqpay/history";
+    }
     if (!mono) {
         return "/api/payments/liqpay/" + legacy;
     }

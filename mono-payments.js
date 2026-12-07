@@ -1,3 +1,4 @@
+const { EMPTY_SERVICE_HISTORY, loadListingHistory } = require("./service-history");
 const { randomUUID, verify } = require("node:crypto");
 
 const CURRENCY = 980;
@@ -75,7 +76,7 @@ async function quote(db, service, user, target) {
     }
 
     const { rows: [listing] } = await db.query(
-        "SELECT id, owner_id, status FROM market_listings WHERE id=$1", [target]
+        "SELECT id, owner_id, status, vin FROM market_listings WHERE id=$1", [target]
     );
     if (!listing) fail(404, "Оголошення не знайдено.");
     if (service === "listing") {
@@ -89,6 +90,8 @@ async function quote(db, service, user, target) {
         "SELECT 1 FROM service_history_purchases WHERE user_id=$1 AND listing_id=$2 AND status='paid'", [user, target]
     );
     if (access.rowCount) fail(409, "Історія вже оплачена.");
+    const history = await loadListingHistory(db, listing);
+    if (!history?.services.length) fail(409, EMPTY_SERVICE_HISTORY);
     return { target, amount: 5000, description: "Історія авто Royal Garage",
         destination: "/seller.html?sellerId=" + encodeURIComponent(listing.owner_id) + "&listingId=" + encodeURIComponent(target) };
 }

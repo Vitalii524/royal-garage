@@ -18,8 +18,9 @@ async function start() {
     const env = { ...process.env, MONO_TEST_ORIGIN: origin, MONO_ISOLATED_DATABASE: "true" };
     const db = new PGlite();
     await db.exec(`
-        CREATE TABLE IF NOT EXISTS market_listings (id uuid PRIMARY KEY,owner_id uuid,status text,
+        CREATE TABLE IF NOT EXISTS market_listings (id uuid PRIMARY KEY,owner_id uuid,status text,vin text,
             published_at timestamptz,expires_at timestamptz,updated_at timestamptz);
+        CREATE TABLE garage_cars (id uuid PRIMARY KEY,owner_id uuid,vin text,mileage int,services jsonb);
         CREATE TABLE IF NOT EXISTS subscription_plans (id uuid PRIMARY KEY,is_active bool,price_uah numeric);
         CREATE TABLE IF NOT EXISTS business_profiles (id uuid PRIMARY KEY,owner_id uuid,subscription_plan_id uuid,
             complimentary_subscription bool,is_deleted bool,subscription_started_at timestamptz,
@@ -77,6 +78,9 @@ async function start() {
             await client.query("BEGIN");
             await client.query("INSERT INTO market_listings (id,owner_id,status) VALUES ($1,$2,'pending_payment'),($3,$4,'active')",
                 [listing, buyer, history, externalSeller]);
+            await client.query("UPDATE market_listings SET vin=$1 WHERE id=$2", ["SANDBOXHISTORY", history]);
+            await client.query("INSERT INTO garage_cars VALUES ($1,$2,$3,$4,$5)",
+                [randomUUID(), externalSeller, "SANDBOXHISTORY", 10000, JSON.stringify([{ isPublic: true, title: "Sandbox service" }])]);
             await client.query("INSERT INTO subscription_plans VALUES ($1,true,1500)", [plan]);
             await client.query("INSERT INTO business_profiles(id,owner_id,subscription_plan_id,complimentary_subscription,is_deleted) VALUES ($1,$2,$3,false,false)", [business,buyer,plan]);
             await client.query("COMMIT");

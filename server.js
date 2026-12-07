@@ -3785,135 +3785,21 @@ app.get(
     }
 );
 
-app.get(
-    "/api/garage/public-history/:listingId",
-    async (req, res) => {
-        try {
-            const {
-                listingId
-            } = req.params;
+const { EMPTY_SERVICE_HISTORY, loadListingHistory } = require("./service-history");
 
-            const listingResult =
-                await pool.query(
-                    `
-                    SELECT
-                        id,
-                        owner_id,
-                        vin
-                    FROM market_listings
-                    WHERE id = $1
-                    LIMIT 1
-                    `,
-                    [
-                        listingId
-                    ]
-                );
-
-            if (
-                listingResult.rows.length === 0
-            ) {
-                return res.status(404).json({
-                    ok: false,
-                    message:
-                        "Оголошення не знайдено."
-                });
-            }
-
-            const listing =
-                listingResult.rows[0];
-
-            const vin =
-                String(
-                    listing.vin || ""
-                )
-                    .trim()
-                    .toUpperCase();
-
-            if (!vin) {
-                return res.status(404).json({
-                    ok: false,
-                    message:
-                        "VIN автомобіля не вказано."
-                });
-            }
-
-            const carResult =
-                await pool.query(
-                    `
-                    SELECT
-                        id,
-                        mileage,
-                        services
-                    FROM garage_cars
-                    WHERE owner_id = $1
-                      AND UPPER(TRIM(vin)) = $2
-                    LIMIT 1
-                    `,
-                    [
-                        listing.owner_id,
-                        vin
-                    ]
-                );
-
-            if (
-                carResult.rows.length === 0
-            ) {
-                return res.status(404).json({
-                    ok: false,
-                    message:
-                        "Історія обслуговування цього автомобіля недоступна."
-                });
-            }
-
-            const car =
-                carResult.rows[0];
-                const services =
-                Array.isArray(
-                    car.services
-                )
-                    ? car.services.filter(
-                        (service) => {
-                            const isPublic =
-                                service.isPublic;
-            
-                            return (
-                                isPublic === true ||
-                                isPublic === "true" ||
-                                isPublic === 1 ||
-                                isPublic === "1"
-                            );
-                        }
-                    )
-                    : [];
-
-            res.json({
-                ok: true,
-
-                car: {
-                    id:
-                        car.id,
-
-                    mileage:
-                        car.mileage,
-
-                    services
-                }
-            });
-
-        } catch (error) {
-            console.error(
-                "Public service history load error:",
-                error
-            );
-
-            res.status(500).json({
-                ok: false,
-                message:
-                    "Не вдалося завантажити історію обслуговування."
-            });
-        }
+app.get("/api/garage/public-history/:listingId", async (req, res) => {
+    try {
+        const { rows: [listing] } = await pool.query(
+            "SELECT id, owner_id, vin FROM market_listings WHERE id=$1", [req.params.listingId]
+        );
+        if (!listing) return res.status(404).json({ ok: false, message: "Оголошення не знайдено." });
+        const car = await loadListingHistory(pool, listing);
+        res.json({ ok: true, hasHistory: Boolean(car?.services.length) });
+    } catch (error) {
+        console.error("Public service history availability error:", error);
+        res.status(500).json({ ok: false, message: "Не вдалося перевірити наявність історії." });
     }
-);
+});
 
 // Business service requests. Public submission, owner-only review and confirmation.
 const mediaReady = installMedia({app,pool,requireAuth,requireCrmAccess,databaseReady});
@@ -6574,7 +6460,8 @@ app.post(
                         id,
                         owner_id,
                         name,
-                        year
+                        year,
+                        vin
                     FROM market_listings
                     WHERE id = $1
                     LIMIT 1
@@ -6606,6 +6493,11 @@ app.post(
                     message:
                         "Власнику автомобіля оплата не потрібна."
                 });
+            }
+
+            const history = await loadListingHistory(pool, listing);
+            if (!history?.services.length) {
+                return res.status(409).json({ ok: false, message: EMPTY_SERVICE_HISTORY });
             }
 
             const amount = 50;
@@ -7252,107 +7144,34 @@ app.post(
    ІСТОРІЯ — ПЕРЕВІРКА ДОСТУПУ
    ========================= */
 
-   app.get(
-    "/api/garage/history-access/:listingId",
-    requireAuth,
-    async (req, res) => {
-        try {
-            const {
-                listingId
-            } = req.params;
+app.get("/api/garage/history-access/:listingId", requireAuth, async (req, res) => {
+    try {
+        const { listingId } = req.params;
+        const userId = req.user.userId;
+        const { rows: [listing] } = await pool.query(
+            "SELECT id, owner_id, vin FROM market_listings WHERE id=$1", [listingId]
+        );
+        if (!listing) return res.status(404).json({ ok: false, message: "Оголошення не знайдено." });
 
-            const userId =
-                req.user.userId;
-
-            const listingResult =
-                await pool.query(
-                    `
-                    SELECT
-                        id,
-                        owner_id
-                    FROM market_listings
-                    WHERE id = $1
-                    LIMIT 1
-                    `,
-                    [
-                        listingId
-                    ]
-                );
-
-            if (
-                listingResult.rows.length === 0
-            ) {
-                return res.status(404).json({
-                    ok: false,
-                    message:
-                        "Оголошення не знайдено."
-                });
-            }
-
-            const listing =
-                listingResult.rows[0];
-
-            /*
-                Власник автомобіля
-                має безкоштовний доступ.
-            */
-
-            if (
-                String(listing.owner_id) ===
-                String(userId)
-            ) {
-                return res.json({
-                    ok: true,
-                    hasAccess: true,
-                    reason: "owner"
-                });
-            }
-
-            const purchaseResult =
-                await pool.query(
-                    `
-                    SELECT
-                        id,
-                        paid_at
-                    FROM service_history_purchases
-                    WHERE user_id = $1
-                      AND listing_id = $2
-                      AND status = 'paid'
-                    LIMIT 1
-                    `,
-                    [
-                        userId,
-                        listingId
-                    ]
-                );
-
-            const hasAccess =
-                purchaseResult.rows.length > 0;
-
-            return res.json({
-                ok: true,
-                hasAccess,
-                reason:
-                    hasAccess
-                        ? "paid"
-                        : "payment_required"
-            });
-
-        } catch (error) {
-            console.error(
-                "History access check error:",
-                error
-            );
-
-            return res.status(500).json({
-                ok: false,
-                message:
-                    "Не вдалося перевірити доступ до історії."
-            });
-        }
+        const owner = String(listing.owner_id) === String(userId);
+        const paid = !owner && (await pool.query(
+            "SELECT 1 FROM service_history_purchases WHERE user_id=$1 AND listing_id=$2 AND status='paid' LIMIT 1",
+            [userId, listingId]
+        )).rowCount > 0;
+        const hasAccess = owner || paid;
+        const car = await loadListingHistory(pool, listing);
+        res.set("Cache-Control", "private, no-store").json({
+            ok: true,
+            hasHistory: Boolean(car?.services.length),
+            hasAccess,
+            reason: owner ? "owner" : paid ? "paid" : "payment_required",
+            car: hasAccess ? car : null
+        });
+    } catch (error) {
+        console.error("History access check error:", error);
+        res.status(500).json({ ok: false, message: "Не вдалося перевірити доступ до історії." });
     }
-);
-
+});
 
 async function loadPrivateBusinessProfile(ownerId) {
     const result = await pool.query(

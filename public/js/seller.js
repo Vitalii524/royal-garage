@@ -1153,49 +1153,22 @@ function configureChatButton(
     }
 
     try {
-        /*
-            Спочатку отримуємо
-            публічну історію авто.
-        */
-
-        const historyResponse =
-            await fetch(
-                `/api/garage/public-history/${encodeURIComponent(
-                    listingId
-                )}`
-            );
-
-        const historyData =
-            await historyResponse.json();
-
-        if (!historyResponse.ok) {
-            throw new Error(
-                historyData.message ||
-                "Не вдалося завантажити історію."
-            );
-        }
-
-        const services =
-            Array.isArray(
-                historyData.car?.services
-            )
-                ? historyData.car.services
-                : [];
-
-        if (services.length === 0) {
-            elements.serviceHistory.innerHTML = `
-                <p>
-                    Історія обслуговування відсутня.
-                </p>
-            `;
-
+        const token = localStorage.getItem("royalGarageToken");
+        const path = token ? "history-access" : "public-history";
+        const response = await fetch(`/api/garage/${path}/${encodeURIComponent(listingId)}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        const accessData = await response.json();
+        if (!response.ok) throw new Error(accessData.message || "Не вдалося завантажити історію.");
+        if (!accessData.hasHistory) {
+            elements.serviceHistory.textContent = "У Royal Garage ще немає записів про обслуговування цього автомобіля";
+            if (elements.unlockHistoryButton) {
+                elements.unlockHistoryButton.disabled = true;
+                elements.unlockHistoryButton.onclick = null;
+            }
             return;
         }
-
-        const token =
-            localStorage.getItem(
-                "royalGarageToken"
-            );
+        const services = accessData.car?.services || [];
 
         /*
             Якщо користувач не увійшов —
@@ -1224,40 +1197,8 @@ function configureChatButton(
             return;
         }
 
-        /*
-            Перевіряємо,
-            чи доступ уже оплачений.
-        */
-
-        const accessResponse =
-            await fetch(
-                `/api/garage/history-access/${encodeURIComponent(
-                    listingId
-                )}`,
-                {
-                    headers: {
-                        Authorization:
-                            `Bearer ${token}`
-                    }
-                }
-            );
-
-        const accessData =
-            await accessResponse.json();
-
-        if (!accessResponse.ok) {
-            throw new Error(
-                accessData.message ||
-                "Не вдалося перевірити доступ."
-            );
-        }
-
-        /*
-            ДОСТУП Є —
-            одразу показуємо історію.
-        */
-
         if (accessData.hasAccess) {
+            if (elements.unlockHistoryButton) elements.unlockHistoryButton.hidden = true;
             elements.serviceHistory.innerHTML =
                 services
                     .map(
@@ -1398,103 +1339,13 @@ function configureChatButton(
 
             elements.unlockHistoryButton.onclick =
                 async () => {
+                    elements.unlockHistoryButton.disabled = true;
                     try {
-                        const endpoint = await royalPaymentEndpoint("history");
-    if (!endpoint) return;
-    const paymentResponse =
-                            await fetch(
-                                endpoint,
-                                {
-                                    method:
-                                        "POST",
-
-                                    headers: {
-                                        "Content-Type":
-                                            "application/json",
-
-                                        Authorization:
-                                            `Bearer ${token}`
-                                    },
-
-                                    body:
-                                        JSON.stringify({
-                                            listingId
-                                        })
-                                }
-                            );
-
-                        const paymentData =
-                            await paymentResponse.json();
-
-                        if (!paymentResponse.ok) {
-                            throw new Error(
-                                paymentData.message ||
-                                "Не вдалося створити оплату."
-                            );
-                        }
-
-                        if (redirectMonoCheckout(paymentData)) return;
-
-    const form =
-                            document.createElement(
-                                "form"
-                            );
-
-                        form.method =
-                            "POST";
-
-                        form.action =
-                            paymentData.checkoutUrl;
-
-                        const dataInput =
-                            document.createElement(
-                                "input"
-                            );
-
-                        dataInput.type =
-                            "hidden";
-
-                        dataInput.name =
-                            "data";
-
-                        dataInput.value =
-                            paymentData.data;
-
-                        const signatureInput =
-                            document.createElement(
-                                "input"
-                            );
-
-                        signatureInput.type =
-                            "hidden";
-
-                        signatureInput.name =
-                            "signature";
-
-                        signatureInput.value =
-                            paymentData.signature;
-
-                        form.append(
-                            dataInput,
-                            signatureInput
-                        );
-
-                        document.body.appendChild(
-                            form
-                        );
-
-                        form.submit();
-
+                        await startServiceHistoryCheckout(listingId, token);
                     } catch (error) {
-                        console.error(
-                            "Seller history payment error:",
-                            error
-                        );
-
-                        alert(
-                            error.message ||
-                            "Не вдалося відкрити оплату."
-                        );
+                        alert(error.message || "Не вдалося відкрити оплату.");
+                    } finally {
+                        elements.unlockHistoryButton.disabled = false;
                     }
                 };
         }

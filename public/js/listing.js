@@ -1773,207 +1773,35 @@ if (openChatButton) {
     }
 
 }
-   /* ===== КНОПКА ІСТОРІЇ ===== */
-
-const serviceHistoryButton =
-document.getElementById(
-    "serviceHistoryButton"
-);
-
-if (serviceHistoryButton) {
-serviceHistoryButton.addEventListener(
-    "click",
-    async () => {
-        /*
-            Власник автомобіля
-            бачить історію безкоштовно.
-        */
-
-        if (isListingOwner) {
-            window.location.href =
-                `profile.html?section=service&listingId=${encodeURIComponent(
-                    listing.id
-                )}`;
-
-            return;
-        }
-
-        if (!listingOwnerId) {
-            alert(
-                "Не вдалося визначити продавця."
-            );
-
-            return;
-        }
-
-        const token =
-            localStorage.getItem(
-                "royalGarageToken"
-            );
-
-        if (!token) {
-            alert(
-                "Увійдіть у профіль, щоб переглянути історію автомобіля."
-            );
-
-            return;
-        }
-
+    const serviceHistoryButton = document.getElementById("serviceHistoryButton");
+    serviceHistoryButton?.addEventListener("click", async () => {
+        serviceHistoryButton.disabled = true;
         try {
-            /*
-                Перевіряємо, чи історія
-                вже була оплачена.
-            */
-
-            const accessResponse =
-                await fetch(
-                    `/api/garage/history-access/${encodeURIComponent(
-                        listing.id
-                    )}`,
-                    {
-                        headers: {
-                            Authorization:
-                                `Bearer ${token}`
-                        }
-                    }
-                );
-
-            const accessData =
-                await accessResponse.json();
-
-            if (!accessResponse.ok) {
-                throw new Error(
-                    accessData.message ||
-                    "Не вдалося перевірити доступ."
-                );
+            const token = localStorage.getItem("royalGarageToken");
+            const listingId = encodeURIComponent(listing.id);
+            const path = token ? "history-access" : "public-history";
+            const response = await fetch(`/api/garage/${path}/${listingId}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {}
+            });
+            const history = await response.json();
+            if (!response.ok) throw new Error(history.message || "Не вдалося перевірити історію.");
+            if (history.hasAccess && isListingOwner) {
+                location.assign(`profile.html?section=service&listingId=${listingId}`);
+            } else if (!history.hasHistory) {
+                await showServiceHistoryDialog({ available: false });
+            } else if (history.hasAccess) {
+                location.assign(`seller.html?sellerId=${encodeURIComponent(listingOwnerId)}&listingId=${listingId}#service-history`);
+            } else if (!token) {
+                alert("Увійдіть у профіль, щоб переглянути історію автомобіля.");
+            } else {
+                await startServiceHistoryCheckout(listing.id, token);
             }
-
-            /*
-                Уже оплачено —
-                відкриваємо історію.
-            */
-
-            if (accessData.hasAccess) {
-                window.location.href =
-                    `seller.html?sellerId=${encodeURIComponent(
-                        listingOwnerId
-                    )}&listingId=${encodeURIComponent(
-                        listing.id
-                    )}#service-history`;
-
-                return;
-            }
-
-            /*
-                Доступу немає —
-                створюємо оплату LiqPay.
-            */
-
-            const endpoint = await royalPaymentEndpoint("history");
-    if (!endpoint) return;
-    const paymentResponse =
-                await fetch(
-                    endpoint,
-                    {
-                        method: "POST",
-
-                        headers: {
-                            "Content-Type":
-                                "application/json",
-
-                            Authorization:
-                                `Bearer ${token}`
-                        },
-
-                        body:
-                            JSON.stringify({
-                                listingId:
-                                    listing.id
-                            })
-                    }
-                );
-
-            const paymentData =
-                await paymentResponse.json();
-
-            if (!paymentResponse.ok) {
-                throw new Error(
-                    paymentData.message ||
-                    "Не вдалося створити оплату."
-                );
-            }
-
-            /*
-                LiqPay Checkout приймає
-                data + signature через POST.
-            */
-
-            if (redirectMonoCheckout(paymentData)) return;
-
-    const form =
-                document.createElement(
-                    "form"
-                );
-
-            form.method =
-                "POST";
-
-            form.action =
-                paymentData.checkoutUrl;
-
-            const dataInput =
-                document.createElement(
-                    "input"
-                );
-
-            dataInput.type =
-                "hidden";
-
-            dataInput.name =
-                "data";
-
-            dataInput.value =
-                paymentData.data;
-
-            const signatureInput =
-                document.createElement(
-                    "input"
-                );
-
-            signatureInput.type =
-                "hidden";
-
-            signatureInput.name =
-                "signature";
-
-            signatureInput.value =
-                paymentData.signature;
-
-            form.append(
-                dataInput,
-                signatureInput
-            );
-
-            document.body.appendChild(
-                form
-            );
-
-            form.submit();
-
         } catch (error) {
-            console.error(
-                "Service history payment error:",
-                error
-            );
-
-            alert(
-                error.message ||
-                "Не вдалося відкрити оплату."
-            );
+            alert(error.message || "Не вдалося відкрити історію.");
+        } finally {
+            serviceHistoryButton.disabled = false;
         }
-    }
-);
-}
+    });
     /* ===== КНОПКА ПЕРЕВІРКИ VIN ===== */
 
     const checkVinButton =
