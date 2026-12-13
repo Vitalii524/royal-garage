@@ -855,3 +855,5 @@ CREATE TABLE IF NOT EXISTS crm_media (
 CREATE TABLE IF NOT EXISTS service_catalog_images (
  id UUID PRIMARY KEY, owner_id UUID NOT NULL REFERENCES users(id), mime TEXT NOT NULL,
  original BYTEA NOT NULL, preview BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+
+\ir 20261213-business-transport.sql

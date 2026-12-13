@@ -239,6 +239,11 @@
                     <button id="businessDescriptionToggle" class="business-inline-link" type="button" hidden>Читати більше ↓</button>
                 </article>
 
+                <article id="businessFleetCard" class="business-info-card business-info-wide" hidden>
+                    <h3 data-i18n="transport.fleet">Автопарк</h3>
+                    <p id="businessFleet" style="white-space: pre-line"></p>
+                </article>
+
                 <article id="businessAboutAddressCard" class="business-info-card">
                     <h3>Адреса</h3>
                     <p id="businessAddress">Не вказано</p>
@@ -264,7 +269,7 @@
                 Портфоліо
             </span>
 
-            <h2>
+            <h2 id="businessPortfolioTitle">
                 Фото та відео робіт
             </h2>
         </div>
@@ -400,6 +405,11 @@
             </div>
             <label>Короткий опис
                 <textarea id="businessEditDescription" rows="5" maxlength="2000"></textarea>
+            </label>
+
+            <label id="businessEditFleetField" hidden>
+                <span data-i18n="transport.fleet">Автопарк</span>
+                <textarea id="businessEditFleet" rows="4" maxlength="2000" placeholder="Марка, модель і кількість пасажирських місць кожного авто"></textarea>
             </label>
 
             <fieldset id="businessOtherContentTypeField" class="business-fieldset" hidden>

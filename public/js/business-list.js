@@ -45,6 +45,17 @@ async function loadBusinesses() {
     }
 
 
+    const isTransport = type === "passenger_transport";
+
+    if (isTransport) {
+        document.title = "Перевезення | Royal Garage";
+        businessListTitle.dataset.i18n = "nav.transport";
+        businessListTitle.textContent = "Перевезення";
+        businessListDescription.dataset.i18n = "transport.description";
+        businessListDescription.textContent = "Знайдіть перевізника та домовтеся про поїздку напряму.";
+        document.getElementById("transportRegistration").hidden = false;
+    }
+
     try {
 
         const response =
@@ -81,7 +92,7 @@ async function loadBusinesses() {
                 businessListEmpty.hidden = false;
             }
 
-            if (businessListTitle) {
+            if (businessListTitle && !isTransport) {
                 businessListTitle.textContent =
                     "Бізнеси";
             }
@@ -95,13 +106,13 @@ async function loadBusinesses() {
             "Бізнеси";
 
 
-        if (businessListTitle) {
+        if (businessListTitle && !isTransport) {
             businessListTitle.textContent =
                 categoryName;
         }
 
 
-        if (businessListDescription) {
+        if (businessListDescription && !isTransport) {
 
             businessListDescription.textContent =
                 `Активні бізнеси: ${businesses.length}`;

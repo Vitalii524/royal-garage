@@ -214,6 +214,11 @@ ${isPartnerDirectory ? "" : '<p><a href="/businesses.html?register=business" sty
         </select>
     </label>
 
+    <label id="registerTransportFleetField" class="hidden">
+        Автопарк
+        <textarea id="registerTransportFleet" rows="3" maxlength="2000" placeholder="Марка, модель і кількість пасажирських місць"></textarea>
+    </label>
+
     <fieldset id="registerBusinessContentTypeField" class="hidden" style="margin-top:14px;">
         <legend>Що пропонує ваш бізнес?</legend>
         <label><input type="radio" name="registerBusinessContentType" value="services"> Послуги</label>
@@ -336,6 +341,12 @@ async function loadBusinessTypes() {
             );
         });
 
+        const preferredType = new URLSearchParams(location.search).get("type");
+        if (accountTypeSelect.value === "business" && preferredType === "passenger_transport" &&
+            Array.from(businessTypeSelect.options).some(option => option.value === preferredType)) {
+            businessTypeSelect.value = preferredType;
+            businessTypeSelect.dispatchEvent(new Event("change"));
+        }
     } catch (error) {
         console.error(
             "Business types load error:",
@@ -370,6 +381,7 @@ accountTypeSelect
                 await loadBusinessTypes();
             } else {
                 businessTypeSelect.value = "";
+                document.getElementById("registerTransportFleetField").classList.add("hidden");
                 businessContentTypeField?.classList.add("hidden");
                 document
                     .querySelectorAll('input[name="registerBusinessContentType"]')
@@ -386,6 +398,7 @@ businessTypeSelect
             const businessType =
                 businessTypeSelect.value;
 
+            document.getElementById("registerTransportFleetField").classList.toggle("hidden", businessType !== "passenger_transport");
             const isOther = businessType === "other";
             businessContentTypeField?.classList.toggle("hidden", !isOther);
             document
@@ -782,7 +795,10 @@ resendVerificationButton
                             "registerBusinessType"
                         )?.value || "",
 
-                    businessContentType
+                    businessContentType,
+                    transportFleet: accountType === "business" && businessTypeSelect.value === "passenger_transport"
+                        ? document.getElementById("registerTransportFleet").value.trim()
+                        : undefined
                 })
             }
         );
@@ -1094,7 +1110,8 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("registerAccountType")?.addEventListener("change", syncRegistrationOffer);
     syncRegistrationOffer();
     const registrationType = params.get("register");
-    if (registrationType === "user" || registrationType === "business") {
+    if ((registrationType === "user" || registrationType === "business") && !getCurrentUser() &&
+        !(registrationType === "business" && isPartnerDirectory)) {
         openAuthModal("register");
         const accountType = document.getElementById("registerAccountType");
         if (accountType) {
