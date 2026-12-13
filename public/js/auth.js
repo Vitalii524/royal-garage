@@ -2,6 +2,9 @@
 
 const USERS_KEY = "royalGarageUsers";
 const isPartnerDirectory = /^\/businesses(?:\.html)?$/.test(location.pathname);
+const isTransportDirectory = /^\/business-list(?:\.html)?$/.test(location.pathname) &&
+    new URLSearchParams(location.search).get("type") === "passenger_transport";
+const allowsBusinessRegistration = isPartnerDirectory || isTransportDirectory;
 const SESSION_KEY = "royalGarageCurrentUser";
 
 function getUsers() {
@@ -190,7 +193,7 @@ function createAuthModal() {
         <option value="business">Бізнес</option>
     </select>
 </label>
-${isPartnerDirectory ? "" : '<p><a href="/businesses.html?register=business" style="display:block;padding:12px 14px;border:1px solid #d6a03a;border-radius:10px;background:#d6a03a;color:#191919;text-align:center;text-decoration:none;font-weight:700;line-height:1.4;white-space:normal">Зареєструвати бізнес у «Партнерах»</a></p>'}
+${allowsBusinessRegistration ? "" : '<p><a href="/businesses.html?register=business" style="display:block;padding:12px 14px;border:1px solid #d6a03a;border-radius:10px;background:#d6a03a;color:#191919;text-align:center;text-decoration:none;font-weight:700;line-height:1.4;white-space:normal">Зареєструвати бізнес у «Партнерах»</a></p>'}
 
 
 <div
@@ -341,7 +344,7 @@ async function loadBusinessTypes() {
             );
         });
 
-        const preferredType = new URLSearchParams(location.search).get("type");
+        const preferredType = isTransportDirectory ? "passenger_transport" : new URLSearchParams(location.search).get("type");
         if (accountTypeSelect.value === "business" && preferredType === "passenger_transport" &&
             Array.from(businessTypeSelect.options).some(option => option.value === preferredType)) {
             businessTypeSelect.value = preferredType;
@@ -363,7 +366,7 @@ accountTypeSelect
                 accountTypeSelect.value ===
                 "business";
 
-            if (isBusiness && !isPartnerDirectory) {
+            if (isBusiness && !allowsBusinessRegistration) {
                 location.href = "/businesses.html?register=business";
                 return;
             }
@@ -763,7 +766,7 @@ resendVerificationButton
             "registerAccountType"
         )?.value || "user";
 
-    if (accountType === "business" && !isPartnerDirectory) {
+    if (accountType === "business" && !allowsBusinessRegistration) {
         location.href = "/businesses.html?register=business";
         return;
     }
@@ -1088,15 +1091,16 @@ document.addEventListener("DOMContentLoaded", () => {
     renderAuthArea();
 
     const params = new URLSearchParams(window.location.search);
-    if (isPartnerDirectory) {
-        const registerButton = document.getElementById("partnerRegistration");
-        const openBusinessRegistration = () => {
+    if (allowsBusinessRegistration) {
+        const registerButton = document.getElementById(isTransportDirectory ? "transportRegistration" : "partnerRegistration");
+        const openBusinessRegistration = (event) => {
+            event?.preventDefault();
             openAuthModal("register");
             const type = document.getElementById("registerAccountType");
             type.value = "business";
             type.dispatchEvent(new Event("change"));
         };
-        if (getCurrentUser() && registerButton) registerButton.hidden = true;
+        if (!isTransportDirectory && getCurrentUser() && registerButton) registerButton.hidden = true;
         else if (params.get("register") === "business") openBusinessRegistration();
         registerButton?.addEventListener("click", openBusinessRegistration);
     }
@@ -1111,7 +1115,7 @@ document.addEventListener("DOMContentLoaded", () => {
     syncRegistrationOffer();
     const registrationType = params.get("register");
     if ((registrationType === "user" || registrationType === "business") && !getCurrentUser() &&
-        !(registrationType === "business" && isPartnerDirectory)) {
+        !(registrationType === "business" && allowsBusinessRegistration)) {
         openAuthModal("register");
         const accountType = document.getElementById("registerAccountType");
         if (accountType) {
