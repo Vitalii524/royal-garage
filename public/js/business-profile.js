@@ -338,7 +338,7 @@
 
     const tripFields = {
         vehicle: "tripVehicle", from: "tripFrom", to: "tripTo",
-        departureAt: "tripDepartureAt", arrivalAt: "tripArrivalAt", capacity: "tripCapacity"
+        departureAt: "tripDepartureAt", arrivalAt: "tripArrivalAt", capacity: "tripCapacity", ticketUrl: "tripTicketUrl"
     };
 
     function appendTripBooking(card, service) {
@@ -351,13 +351,26 @@
             <p>Виїзд: ${escapeHtml(trip.departureAt.replace("T", " "))}</p>
             ${trip.arrivalAt ? `<p>Прибуття: ${escapeHtml(trip.arrivalAt.replace("T", " "))}</p>` : ""}
             <p>Ціна за місце: ${escapeHtml(Number(service.priceFrom).toLocaleString("uk-UA") + " грн")}</p>
-            <p data-trip-availability></p>
+            <p data-trip-availability></p>`;
+        card.append(booking);
+        const availability = booking.querySelector("[data-trip-availability]");
+        if (trip.ticketUrl) {
+            const url = new URL(trip.ticketUrl);
+            if (url.protocol !== "https:" || !service.tripUpcoming) return;
+            const link = document.createElement("a");
+            Object.assign(link, {
+                className: "business-primary-button", href: url.href, target: "_blank",
+                rel: "noopener noreferrer", textContent: "Купити квиток у перевізника"
+            });
+            availability.textContent = "Актуальні місця й остаточна ціна — на сайті перевізника.";
+            booking.append(link);
+            return;
+        }
+        booking.insertAdjacentHTML("beforeend", `
             <details>
                 <summary>${state.isOwner ? "Пасажири рейсу" : "Бронювання місць"}</summary>
                 <div data-trip-controls></div>
-            </details>`;
-        card.append(booking);
-        const availability = booking.querySelector("[data-trip-availability]");
+            </details>`);
         const details = booking.querySelector("details");
         const controls = booking.querySelector("[data-trip-controls]");
         const endpoint = `/api/transport/trips/${encodeURIComponent(service.id)}/bookings`;
@@ -1079,7 +1092,7 @@
         $("businessTripFields").hidden = !isTrip;
         for (const [field, id] of Object.entries(tripFields)) {
             const input = $(id);
-            input.required = isTrip && field !== "arrivalAt";
+            input.required = isTrip && !["arrivalAt", "ticketUrl"].includes(field);
             input.value = item?.trip?.[field] ?? "";
         }
         $("businessItemPhotosLabel").textContent = isTrip ? "Фото авто й салону (до 6)" : "Фото (до 6)";

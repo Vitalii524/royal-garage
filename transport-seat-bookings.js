@@ -15,7 +15,19 @@ function parseTransportTrip(trip) {
     if (!vehicle || vehicle.length > 160 || !from || !to || from.length > 160 || to.length > 160 || from.toLowerCase() === to.toLowerCase() ||
         !validLocalDateTime(departureAt) || (arrivalAt && (!validLocalDateTime(arrivalAt) || arrivalAt <= departureAt)) ||
         !Number.isInteger(capacity) || capacity < 1 || capacity > 80) return null;
-    return { from, to, vehicle, departureAt, arrivalAt, capacity };
+    const parsed = { from, to, vehicle, departureAt, arrivalAt, capacity };
+    const rawTicketUrl = trip.ticketUrl ?? "";
+    if (typeof rawTicketUrl !== "string" || rawTicketUrl.length > 2048) return null;
+    if (rawTicketUrl.trim()) {
+        try {
+            const url = new URL(rawTicketUrl.trim());
+            if (url.protocol !== "https:" || url.username || url.password) return null;
+            parsed.ticketUrl = url.href;
+        } catch {
+            return null;
+        }
+    }
+    return parsed;
 }
 
 function installTransportBookings({ app, pool, requireAuth, publicAccess, publicModeration, uuidPattern }) {
@@ -53,6 +65,7 @@ function installTransportBookings({ app, pool, requireAuth, publicAccess, public
             await client.query("BEGIN");
             const trip = await findTrip(client, serviceId);
             if (!trip) return responseError(res, 404, "Рейс не знайдено.");
+            if (trip.trip.ticketUrl) return responseError(res, 409, "Квитки на цей рейс доступні за посиланням перевізника.");
             const isOwner = trip.ownerId === userId;
             const available = trip.upcoming ? trip.trip.capacity - trip.booked : 0;
             if (req.method === "GET" && isOwner) {

@@ -7245,7 +7245,10 @@ async function loadPrivateBusinessProfile(ownerId) {
                             'priceFrom', bs.price_from,
                             'photos', bs.photos,
                             'trip', CASE WHEN bt.code = 'passenger_transport' THEN bs.transport_trip END,
-                            'availableSeats', CASE WHEN bt.code = 'passenger_transport' AND
+                            'tripUpcoming', CASE WHEN bt.code = 'passenger_transport' THEN
+                                (bs.transport_trip->>'departureAt')::timestamp > now() AT TIME ZONE 'Europe/Kyiv' END,
+                            'availableSeats', CASE WHEN bs.transport_trip ? 'ticketUrl' THEN NULL
+                                WHEN bt.code = 'passenger_transport' AND
                                 (bs.transport_trip->>'departureAt')::timestamp > now() AT TIME ZONE 'Europe/Kyiv'
                                 THEN (bs.transport_trip->>'capacity')::integer - bs.transport_seats_booked ELSE 0 END
                         )
@@ -7351,7 +7354,10 @@ async function loadPublicBusinessProfile(ownerId) {
                             'priceFrom', bs.price_from,
                             'photos', bs.photos,
                             'trip', CASE WHEN bt.code = 'passenger_transport' THEN bs.transport_trip END,
-                            'availableSeats', CASE WHEN bt.code = 'passenger_transport' AND
+                            'tripUpcoming', CASE WHEN bt.code = 'passenger_transport' THEN
+                                (bs.transport_trip->>'departureAt')::timestamp > now() AT TIME ZONE 'Europe/Kyiv' END,
+                            'availableSeats', CASE WHEN bs.transport_trip ? 'ticketUrl' THEN NULL
+                                WHEN bt.code = 'passenger_transport' AND
                                 (bs.transport_trip->>'departureAt')::timestamp > now() AT TIME ZONE 'Europe/Kyiv'
                                 THEN (bs.transport_trip->>'capacity')::integer - bs.transport_seats_booked ELSE 0 END
                         )
@@ -7799,7 +7805,7 @@ async function getOwnedServiceBusiness(ownerId) {
 function readServiceTrip(body, type) {
     if (type !== "passenger_transport") return { value: null };
     const value = parseTransportTrip(body.trip);
-    if (!value) return { error: "Перевірте авто, маршрут, час і кількість місць." };
+    if (!value) return { error: "Перевірте авто, маршрут, час, кількість місць і посилання на квитки (HTTPS)." };
     if (typeof body.priceFrom !== "number" || !Number.isFinite(body.priceFrom) || body.priceFrom < 0 || body.priceFrom >= 1e10) {
         return { error: "Вкажіть ціну за одне місце." };
     }

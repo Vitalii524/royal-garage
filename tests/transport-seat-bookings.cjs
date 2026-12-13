@@ -11,6 +11,9 @@ test("validates trip details", () => {
     assert.equal(parseTransportTrip({ ...trip, capacity: 0 }), null);
     assert.equal(parseTransportTrip({ ...trip, departureAt: "2099-02-31T12:00" }), null);
     assert.equal(parseTransportTrip({ ...trip, arrivalAt: "2099-06-30T14:00" }), null);
+    assert.equal(parseTransportTrip({ ...trip, ticketUrl: "javascript:alert(1)" }), null);
+    assert.equal(parseTransportTrip({ ...trip, ticketUrl: "https://tickets.example.com/trip/1" }).ticketUrl,
+        "https://tickets.example.com/trip/1");
 });
 
 test("stores, retries, lists and cancels seat bookings in PostgreSQL", async () => {
@@ -61,6 +64,12 @@ test("stores, retries, lists and cancels seat bookings in PostgreSQL", async () 
         await db.query("UPDATE business_services SET transport_trip = jsonb_set(transport_trip, '{departureAt}', '\"2000-07-01T12:00\"')");
         assert.equal((await request("DELETE", second)).code, 409);
         assert.equal((await request("GET", second)).body.available, 0);
+        const externalTrip = { ...trip, ticketUrl: "https://tickets.example.com/trip/1" };
+        await db.query("UPDATE business_services SET transport_trip = $1 WHERE id = $2", [JSON.stringify(externalTrip), service]);
+        const external = await request("POST", first, 1);
+        assert.equal(external.code, 409);
+        assert.match(external.body.message, /посиланням перевізника/);
+        assert.equal((await db.query("SELECT COUNT(*)::integer AS count FROM transport_seat_bookings")).rows[0].count, 1);
     } finally {
         await db.close();
     }
