@@ -336,12 +336,130 @@
             .join("")}</div>`;
     }
 
+    const tripFields = {
+        vehicle: "tripVehicle", from: "tripFrom", to: "tripTo",
+        departureAt: "tripDepartureAt", arrivalAt: "tripArrivalAt", capacity: "tripCapacity", ticketUrl: "tripTicketUrl"
+    };
+
+    function appendTripBooking(card, service) {
+        const trip = service.trip;
+        const booking = document.createElement("div");
+        booking.className = "business-content-body";
+        booking.innerHTML = `
+            <p>${escapeHtml(trip.from)} → ${escapeHtml(trip.to)}</p>
+            <p>Авто: ${escapeHtml(trip.vehicle)}</p>
+            <p>Виїзд: ${escapeHtml(trip.departureAt.replace("T", " "))}</p>
+            ${trip.arrivalAt ? `<p>Прибуття: ${escapeHtml(trip.arrivalAt.replace("T", " "))}</p>` : ""}
+            <p>Ціна за місце: ${escapeHtml(Number(service.priceFrom).toLocaleString("uk-UA") + " грн")}</p>
+            <p data-trip-availability></p>`;
+        card.append(booking);
+        const availability = booking.querySelector("[data-trip-availability]");
+        if (trip.ticketUrl) {
+            const url = new URL(trip.ticketUrl);
+            if (url.protocol !== "https:" || !service.tripUpcoming) return;
+            const link = document.createElement("a");
+            Object.assign(link, {
+                className: "business-primary-button", href: url.href, target: "_blank",
+                rel: "noopener noreferrer", textContent: "Купити квиток у перевізника"
+            });
+            availability.textContent = "Актуальні місця й остаточна ціна — на сайті перевізника.";
+            booking.append(link);
+            return;
+        }
+        booking.insertAdjacentHTML("beforeend", `
+            <details>
+                <summary>${state.isOwner ? "Пасажири рейсу" : "Бронювання місць"}</summary>
+                <div data-trip-controls></div>
+            </details>`);
+        const details = booking.querySelector("details");
+        const controls = booking.querySelector("[data-trip-controls]");
+        const endpoint = `/api/transport/trips/${encodeURIComponent(service.id)}/bookings`;
+        const setAvailability = (count) => { availability.textContent = `Вільних місць: ${count} із ${trip.capacity}`; };
+        setAvailability(service.availableSeats);
+
+        function render(data) {
+            setAvailability(data.available);
+            if (state.isOwner) {
+                const list = document.createElement("ul");
+                for (const passenger of data.bookings) {
+                    const item = document.createElement("li");
+                    item.textContent = `${passenger.name || "Пасажир"} · місць: ${passenger.seats}${passenger.phone ? ` · +${passenger.phone}` : ""}`;
+                    list.append(item);
+                }
+                controls.replaceChildren(data.bookings.length ? list : "Бронювань ще немає.");
+                return;
+            }
+            const status = document.createElement("p");
+            status.setAttribute("role", "status");
+            controls.replaceChildren(status);
+            if (data.reserved) status.textContent = `Заброньовано місць: ${data.reserved}.`;
+            if (data.reserved && !data.canCancel) return;
+            if (!data.reserved && data.available < 1) {
+                status.textContent = "Зараз немає доступних для бронювання місць.";
+                return;
+            }
+
+            const form = document.createElement("form");
+            form.className = "business-form";
+            if (!data.reserved) {
+                const label = document.createElement("label");
+                label.textContent = "Кількість місць";
+                const seats = document.createElement("input");
+                Object.assign(seats, { type: "number", name: "seats", min: "1", max: String(data.available), value: "1", required: true });
+                label.append(seats);
+                form.append(label);
+            }
+            const button = document.createElement("button");
+            Object.assign(button, {
+                type: "submit", className: "business-primary-button",
+                textContent: data.reserved ? "Скасувати бронювання" : "Забронювати"
+            });
+            form.append(button);
+            controls.append(form);
+            form.addEventListener("submit", async (event) => {
+                event.preventDefault();
+                button.disabled = true;
+                try {
+                    render(await api(endpoint, data.reserved ? { method: "DELETE" } : {
+                        method: "POST", body: JSON.stringify({ seats: Number(form.querySelector("[name=seats]").value) })
+                    }));
+                } catch (error) {
+                    status.textContent = error.message;
+                } finally {
+                    button.disabled = false;
+                }
+            });
+        }
+
+        details.addEventListener("toggle", async () => {
+            if (!details.open) return;
+            if (!token()) {
+                const login = document.createElement("button");
+                Object.assign(login, { type: "button", className: "business-primary-button", textContent: "Увійти, щоб забронювати" });
+                login.addEventListener("click", () => window.openAuthModal("login"));
+                controls.replaceChildren(login);
+                return;
+            }
+            controls.textContent = "Завантаження…";
+            try {
+                render(await api(endpoint));
+            } catch (error) {
+                controls.textContent = error.message;
+            }
+        });
+    }
+
     function itemCard(service, product = false) {
         if (!product && window.RGServiceGallery) {
-            const card=window.RGServiceGallery.card(service);
+            const isTrip = service.trip && state.profile.businessTypeCode === "passenger_transport";
+            const card = window.RGServiceGallery.card(isTrip ? { ...service, description: "" } : service, isTrip ? "Рейс" : "");
+            if (isTrip) {
+                card.querySelector(".rg-service-info strong").hidden = true;
+                appendTripBooking(card, service);
+            }
             if(state.isOwner){
                 const actions=document.createElement('div');actions.className='business-card-owner-actions';
-                for(const [action,label] of [['edit','✏️ Редагувати'],['delete','🗑 Видалити послугу']]){
+                for(const [action,label] of [['edit','✏️ Редагувати'],['delete',service.trip ? '🗑 Видалити рейс' : '🗑 Видалити послугу']]){
                     const button=document.createElement('button');button.type='button';button.textContent=label;
                     button.dataset[action==='edit'?'editItem':'deleteItem']=service.id;button.dataset.product='false';actions.append(button);
                 }
@@ -380,9 +498,16 @@
         const services = Array.isArray(profile.services) ? profile.services : [];
 
         root.innerHTML = "";
-        services.slice(0, state.isOwner ? undefined : 3).forEach((service) => root.appendChild(itemCard(service)));
+        const isCarrier = profile.businessTypeCode === "passenger_transport";
+        if (isCarrier) {
+            $("businessMainTitle").textContent = "Рейси";
+            $("businessAddServiceButton").textContent = "+ Додати рейс";
+            $("businessAddServiceQuick").textContent = "+ Додати рейс";
+            empty.textContent = "Рейси ще не додано.";
+        }
+        services.slice(0, state.isOwner || isCarrier ? undefined : 3).forEach((service) => root.appendChild(itemCard(service)));
         const allServices = $("businessAllServicesLink");
-        if (allServices) { allServices.hidden = services.length <= 3; allServices.href = `business-services.html?id=${encodeURIComponent(profile.ownerId)}`; }
+        if (allServices) { allServices.hidden = isCarrier || services.length <= 3; allServices.href = `business-services.html?id=${encodeURIComponent(profile.ownerId)}`; }
         empty.hidden = services.length > 0;
     }
 
@@ -962,6 +1087,17 @@
     function openItemModal(item = null, product = false) {
         if(state.itemUploading)return;
         state.editingProduct = product;
+        const isTrip = !product && state.profile?.businessTypeCode === "passenger_transport";
+        $("businessItemDescriptionLabel").hidden = isTrip;
+        $("businessTripFields").hidden = !isTrip;
+        for (const [field, id] of Object.entries(tripFields)) {
+            const input = $(id);
+            input.required = isTrip && !["arrivalAt", "ticketUrl"].includes(field);
+            input.value = item?.trip?.[field] ?? "";
+        }
+        $("businessItemPhotosLabel").textContent = isTrip ? "Фото авто й салону (до 6)" : "Фото (до 6)";
+        $("businessItemPrice").required = isTrip;
+        $("businessItemPriceCaption").textContent = isTrip ? "Ціна за місце, грн" : "Ціна, грн";
         $('businessProductFields').hidden=!product;
         $('businessProductCategory').value=item?.category||'';
         $('businessProductAvailability').value=item?.availability||'available';
@@ -976,13 +1112,18 @@
         $("businessItemPrice").value = (product ? item?.price : item?.priceFrom) ?? "";
         $("businessItemModalTitle").textContent = product
             ? (item ? "Редагувати товар" : "Додати товар")
-            : (item ? "Редагувати послугу" : "Додати послугу");
+            : isTrip ? (item ? "Редагувати рейс" : "Додати рейс")
+                : (item ? "Редагувати послугу" : "Додати послугу");
         $("businessItemFormError").textContent = "";
         $("businessItemPhotosInput").value = "";
         $("businessItemPhotosInput").accept = 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime';
         let hint=$('serviceMediaHint');
         if(!hint){hint=document.createElement('p');hint.id='serviceMediaHint';$('businessItemPhotosInput').after(hint);}
-        hint.hidden=false;hint.textContent='До 6 файлів: фото JPG, PNG, WebP — до 10 МБ; відео MP4, WebM, MOV — до 20 МБ та 3 хвилин. Оригінали фото зберігаються.';
+        hint.hidden = false;
+        hint.textContent = isTrip
+            ? "Можна додати фото авто зліва, справа, спереду, ззаду та дві частини салону. JPG, PNG або WebP — до 10 МБ кожне."
+            : "До 6 файлів: фото JPG, PNG, WebP — до 10 МБ; відео MP4, WebM, MOV — до 20 МБ та 3 хвилин. Оригінали фото зберігаються.";
+        if (isTrip) $("businessItemPhotosInput").accept = "image/jpeg,image/png,image/webp";
         state.editingItemPhotos = Array.isArray(item?.photos) ? [...item.photos] : [];
         renderItemPhotosPreview();
         openModal("businessItemModal");
@@ -1019,6 +1160,11 @@
                 photos: state.editingItemPhotos
             };
 
+            if (!state.editingProduct && state.profile?.businessTypeCode === "passenger_transport") {
+                body.trip = Object.fromEntries(Object.entries(tripFields).map(([field, id]) => [
+                    field, field === "capacity" ? Number($(id).value) : $(id).value.trim()
+                ]));
+            }
             if(state.editingProduct)Object.assign(body,{category:$('businessProductCategory').value,availability:$('businessProductAvailability').value,orderTelegram:$('businessProductTelegram').value,orderViber:$('businessProductViber').value,orderChat:$('businessProductChat').checked});
             await api(
                 `/api/business/${resource}${id ? "/" + encodeURIComponent(id) : ""}`,
@@ -1505,7 +1651,7 @@
             }
             progress.hidden=true;input.value='';input.disabled=false;state.itemUploading=false;save.disabled=false;
             retry.hidden=!failedProductFiles.length;
-            status.textContent=failedProductFiles.length?errors.join(' • ')+'. Повторіть або виберіть файли з пам’яті пристрою повторно.':'Файли завантажено. Збережіть '+(state.editingProduct?'товар.':'послугу.');
+            status.textContent=failedProductFiles.length?errors.join(' • ')+'. Повторіть або виберіть файли з пам’яті пристрою повторно.':'Файли завантажено. Збережіть '+(state.editingProduct ? 'товар.' : state.profile?.businessTypeCode === 'passenger_transport' ? 'рейс.' : 'послугу.');
         }
         $('businessItemPhotosInput')?.addEventListener('change',e=>uploadItems(Array.from(e.target.files||[])));
         $('businessUploadRetry')?.addEventListener('click',()=>uploadItems([...failedProductFiles]));

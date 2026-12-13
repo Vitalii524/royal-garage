@@ -8,6 +8,7 @@ const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const { applyBusinessLaunchOffer, listingAllowance } = require("./promotion-allowances");
 const getSiteAnalytics = require("./site-analytics");
+const { parseTransportTrip, installTransportBookings } = require("./transport-seat-bookings");
 const { prepareMedia, saveMedia, installMedia } = require("./service-media");
 
 const { authorUrl: forumAuthorUrl, authorArchive: renderAuthorArchive } = require("./forum-seo");
@@ -316,8 +317,9 @@ function validateVin(value) {
 // Resolve the release schema without reading rows or running migrations on boot.
 const databaseReady = pool.query(`
     SELECT bp.moderation_status, bp.moderation_until, bp.moderation_decision_id,
-           bp.transport_fleet, audit.id, complaints.id, decisions.id, appeals.decision_id
-    FROM business_profiles bp, admin_business_audit audit, business_complaints complaints,
+           bp.transport_fleet, transport_service.transport_trip, transport_service.transport_seats_booked, transport_booking.id, audit.id, complaints.id, decisions.id, appeals.decision_id
+    FROM business_profiles bp, business_services transport_service, transport_seat_bookings transport_booking,
+         admin_business_audit audit, business_complaints complaints,
          business_moderation_decisions decisions, business_moderation_appeals appeals
     LIMIT 0
 `);
@@ -7241,7 +7243,14 @@ async function loadPrivateBusinessProfile(ownerId) {
                             'title', bs.title,
                             'description', bs.description,
                             'priceFrom', bs.price_from,
-                            'photos', bs.photos
+                            'photos', bs.photos,
+                            'trip', CASE WHEN bt.code = 'passenger_transport' THEN bs.transport_trip END,
+                            'tripUpcoming', CASE WHEN bt.code = 'passenger_transport' THEN
+                                (bs.transport_trip->>'departureAt')::timestamp > now() AT TIME ZONE 'Europe/Kyiv' END,
+                            'availableSeats', CASE WHEN bs.transport_trip ? 'ticketUrl' THEN NULL
+                                WHEN bt.code = 'passenger_transport' AND
+                                (bs.transport_trip->>'departureAt')::timestamp > now() AT TIME ZONE 'Europe/Kyiv'
+                                THEN (bs.transport_trip->>'capacity')::integer - bs.transport_seats_booked ELSE 0 END
                         )
                         ORDER BY bs.sort_order ASC, bs.created_at ASC
                     )
@@ -7343,7 +7352,14 @@ async function loadPublicBusinessProfile(ownerId) {
                             'title', bs.title,
                             'description', bs.description,
                             'priceFrom', bs.price_from,
-                            'photos', bs.photos
+                            'photos', bs.photos,
+                            'trip', CASE WHEN bt.code = 'passenger_transport' THEN bs.transport_trip END,
+                            'tripUpcoming', CASE WHEN bt.code = 'passenger_transport' THEN
+                                (bs.transport_trip->>'departureAt')::timestamp > now() AT TIME ZONE 'Europe/Kyiv' END,
+                            'availableSeats', CASE WHEN bs.transport_trip ? 'ticketUrl' THEN NULL
+                                WHEN bt.code = 'passenger_transport' AND
+                                (bs.transport_trip->>'departureAt')::timestamp > now() AT TIME ZONE 'Europe/Kyiv'
+                                THEN (bs.transport_trip->>'capacity')::integer - bs.transport_seats_booked ELSE 0 END
                         )
                         ORDER BY bs.sort_order ASC, bs.created_at ASC
                     )
@@ -7777,13 +7793,47 @@ async function getOwnedBusinessId(ownerId) {
     return result.rows[0]?.id || null;
 }
 
+async function getOwnedServiceBusiness(ownerId) {
+    const { rows } = await pool.query(`
+        SELECT bp.id, bt.code FROM business_profiles bp
+        JOIN business_types bt ON bt.id = bp.business_type_id
+        WHERE bp.owner_id = $1 AND NOT bp.is_deleted
+    `, [ownerId]);
+    return rows[0];
+}
+
+function readServiceTrip(body, type) {
+    if (type !== "passenger_transport") return { value: null };
+    const value = parseTransportTrip(body.trip);
+    if (!value) return { error: "Перевірте авто, маршрут, час, кількість місць і посилання на квитки (HTTPS)." };
+    if (typeof body.priceFrom !== "number" || !Number.isFinite(body.priceFrom) || body.priceFrom < 0 || body.priceFrom >= 1e10) {
+        return { error: "Вкажіть ціну за одне місце." };
+    }
+    return { value };
+}
+
+async function serviceChangeUnavailable(req, res) {
+    const { rowCount } = await pool.query(`
+        SELECT 1 FROM business_services bs JOIN business_profiles bp ON bp.id = bs.business_id
+        WHERE bs.id = $1 AND bp.owner_id = $2 AND bs.transport_seats_booked > 0
+    `, [req.params.serviceId, req.user.userId]);
+    return rowCount
+        ? res.status(409).json({ ok: false, message: "У рейсі є бронювання. Маршрут, час, кількість місць і ціну змінити не можна." })
+        : res.status(404).json({ ok: false, message: "Послугу не знайдено." });
+}
+
+installTransportBookings({
+    app, pool, requireAuth, publicAccess: PUBLIC_BUSINESS_ACCESS,
+    publicModeration: PUBLIC_BUSINESS_MODERATION, uuidPattern: UUID_PATTERN
+});
+
 app.post(
     "/api/business/services",
     requireAuth,
     async (req, res) => {
         try {
-            const businessId = await getOwnedBusinessId(req.user.userId);
-            if (!businessId) {
+            const business = await getOwnedServiceBusiness(req.user.userId);
+            if (!business) {
                 return res.status(404).json({ ok: false, message: "Бізнес-профіль не знайдено." });
             }
 
@@ -7797,12 +7847,15 @@ app.post(
                 ? null
                 : Number(req.body.priceFrom);
 
+            const trip = readServiceTrip(req.body, business.code);
+            if (trip.error) return res.status(400).json({ ok: false, message: trip.error });
+
             const result = await pool.query(
                 `
                 INSERT INTO business_services (
-                    id, business_id, title, description, price_from, photos
+                    id, business_id, title, description, price_from, photos, transport_trip
                 )
-                VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+                VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
                 RETURNING
                     id,
                     title,
@@ -7812,11 +7865,12 @@ app.post(
                 `,
                 [
                     crypto.randomUUID(),
-                    businessId,
+                    business.id,
                     title,
-                    String(req.body.description || "").trim(),
+                    trip.value ? "" : String(req.body.description || "").trim(),
                     Number.isFinite(priceFrom) && priceFrom >= 0 ? priceFrom : null,
-                    JSON.stringify(photos)
+                    JSON.stringify(photos),
+                    trip.value ? JSON.stringify(trip.value) : null
                 ]
             );
 
@@ -7833,6 +7887,11 @@ app.patch(
     requireAuth,
     async (req, res) => {
         try {
+            const business = await getOwnedServiceBusiness(req.user.userId);
+            if (!business) return res.status(404).json({ ok: false, message: "Бізнес-профіль не знайдено." });
+            const trip = readServiceTrip(req.body, business.code);
+            if (trip.error) return res.status(400).json({ ok: false, message: trip.error });
+
             const title = String(req.body.title || "").trim();
             if (!title) {
                 return res.status(400).json({ ok: false, message: "Вкажіть назву послуги." });
@@ -7848,14 +7907,17 @@ app.patch(
                 UPDATE business_services bs
                 SET
                     title = $3,
-                    description = $4,
+                    description = CASE WHEN $7::jsonb IS NULL THEN $4 ELSE bs.description END,
                     price_from = $5,
                     photos = $6::jsonb,
+                    transport_trip = $7::jsonb,
                     updated_at = NOW()
                 FROM business_profiles bp
                 WHERE bs.business_id = bp.id
                   AND bp.owner_id = $1
                   AND bs.id = $2
+                  AND (bs.transport_seats_booked = 0 OR
+                       (bs.transport_trip = $7::jsonb AND bs.price_from IS NOT DISTINCT FROM $5))
                 RETURNING
                     bs.id,
                     bs.title,
@@ -7867,14 +7929,15 @@ app.patch(
                     req.user.userId,
                     req.params.serviceId,
                     title,
-                    String(req.body.description || "").trim(),
+                    trip.value ? "" : String(req.body.description || "").trim(),
                     Number.isFinite(priceFrom) && priceFrom >= 0 ? priceFrom : null,
-                    JSON.stringify(photos)
+                    JSON.stringify(photos),
+                    trip.value ? JSON.stringify(trip.value) : null
                 ]
             );
 
             if (!result.rows.length) {
-                return res.status(404).json({ ok: false, message: "Послугу не знайдено." });
+                return serviceChangeUnavailable(req, res);
             }
             return res.json({ ok: true, service: result.rows[0] });
         } catch (error) {
@@ -7896,12 +7959,13 @@ app.delete(
                 WHERE bs.business_id = bp.id
                   AND bp.owner_id = $1
                   AND bs.id = $2
+                  AND bs.transport_seats_booked = 0
                 RETURNING bs.id
                 `,
                 [req.user.userId, req.params.serviceId]
             );
             if (!result.rows.length) {
-                return res.status(404).json({ ok: false, message: "Послугу не знайдено." });
+                return serviceChangeUnavailable(req, res);
             }
             return res.json({ ok: true });
         } catch (error) {

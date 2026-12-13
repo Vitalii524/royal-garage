@@ -857,3 +857,4 @@ CREATE TABLE IF NOT EXISTS service_catalog_images (
  original BYTEA NOT NULL, preview BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 
 \ir 20261213-business-transport.sql
+\ir 20261213-transport-seat-bookings.sql

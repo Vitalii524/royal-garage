@@ -449,10 +449,24 @@
             <label>Назва
                 <input id="businessItemTitle" type="text" maxlength="160" required>
             </label>
-            <label>Опис
+            <label id="businessItemDescriptionLabel">Опис
                 <textarea id="businessItemDescription" rows="5" maxlength="3000"></textarea>
             </label>
-            <label id="businessItemPriceLabel">Ціна, грн
+            <fieldset id="businessTripFields" class="business-fieldset" hidden>
+                <legend>Рейс перевізника</legend>
+                <label>Марка й модель авто<input id="tripVehicle" maxlength="160" placeholder="Наприклад, Mercedes Vito"></label>
+                <label>Звідки<input id="tripFrom" maxlength="160" placeholder="Місто або місце посадки"></label>
+                <label>Куди<input id="tripTo" maxlength="160" placeholder="Місто або місце прибуття"></label>
+                <label>Дата й час виїзду<input id="tripDepartureAt" type="datetime-local"></label>
+                <label>Орієнтовні дата й час прибуття<input id="tripArrivalAt" type="datetime-local"></label>
+                <label>Пасажирських місць<input id="tripCapacity" type="number" min="1" max="80" step="1"></label>
+                <label>Посилання на квитки
+                    <input id="tripTicketUrl" type="url" inputmode="url" maxlength="2048" placeholder="https://…" aria-describedby="tripTicketUrlHint">
+                </label>
+                <p id="tripTicketUrlHint">Якщо додасте посилання, пасажири купуватимуть квитки на вашому сайті. Якщо залишити поле порожнім, місця бронюватимуть у Royal Garage.</p>
+                <p>Час вказуйте за Києвом.</p>
+            </fieldset>
+            <label id="businessItemPriceLabel"><span id="businessItemPriceCaption">Ціна, грн</span>
                 <input id="businessItemPrice" type="number" min="0" step="1" placeholder="Необов’язково">
             </label>
             <fieldset id="businessProductFields" hidden><legend>Інформація для замовлення</legend>
@@ -461,7 +475,7 @@
 <label>Telegram<input id="businessProductTelegram" maxlength="60" placeholder="@username"></label>
 <label>Viber<input id="businessProductViber" maxlength="30" placeholder="+380…"></label>
 <label><input id="businessProductChat" type="checkbox" checked> Замовлення через чат Royal Garage</label></fieldset>
-            <label>Фото (до 6)
+            <label><span id="businessItemPhotosLabel">Фото (до 6)</span>
                 <input id="businessItemPhotosInput" type="file" accept="image/*" multiple>
             </label>
             <progress id="businessUploadProgress" class="catalog-upload-progress" max="100" hidden aria-label="Завантаження файлу"></progress><button id="businessUploadRetry" type="button" hidden>Повторити невдалі завантаження</button>
@@ -707,7 +721,7 @@
  select(new URLSearchParams(location.search).has('instagram')?'posts':'catalog');updateLabel();
 })();
 </script>
-<script src="js/business-profile.js?v=fleet-empty-label"></script>
+<script src="js/business-profile.js?v=trip-ticket-link"></script>
 <script src="js/loader.js"></script>
 <script src="js/lang.js?v=20261127-verification"></script>
 
