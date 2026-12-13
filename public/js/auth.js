@@ -771,6 +771,7 @@ resendVerificationButton
         return;
     }
 
+    const businessType = document.getElementById("registerBusinessType")?.value || "";
     const businessContentType =
         document.querySelector(
             'input[name="registerBusinessContentType"]:checked'
@@ -793,13 +794,10 @@ resendVerificationButton
                 
                     accountType,
                 
-                    businessType:
-                        document.getElementById(
-                            "registerBusinessType"
-                        )?.value || "",
+                    businessType,
 
                     businessContentType,
-                    transportFleet: accountType === "business" && businessTypeSelect.value === "passenger_transport"
+                    transportFleet: accountType === "business" && businessType === "passenger_transport"
                         ? document.getElementById("registerTransportFleet").value.trim()
                         : undefined
                 })
