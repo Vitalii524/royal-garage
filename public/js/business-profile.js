@@ -656,6 +656,7 @@
         renderServices(profile);
         if (profile.businessTypeCode === "passenger_transport") {
             $("businessPortfolioTitle").textContent = "Фото та відео автопарку";
+            $("businessPortfolioEmpty").textContent = "Фото й відео автопарку ще не додано.";
             $("businessAddPortfolioButton").textContent = "+ Додати фото або відео";
         }
         renderPortfolio(profile);
