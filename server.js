@@ -316,7 +316,7 @@ function validateVin(value) {
 // Resolve the release schema without reading rows or running migrations on boot.
 const databaseReady = pool.query(`
     SELECT bp.moderation_status, bp.moderation_until, bp.moderation_decision_id,
-           audit.id, complaints.id, decisions.id, appeals.decision_id
+           bp.transport_fleet, audit.id, complaints.id, decisions.id, appeals.decision_id
     FROM business_profiles bp, admin_business_audit audit, business_complaints complaints,
          business_moderation_decisions decisions, business_moderation_appeals appeals
     LIMIT 0
@@ -7187,6 +7187,7 @@ async function loadPrivateBusinessProfile(ownerId) {
             bp.telegram,
             bp.instagram,
             bp.description,
+            CASE WHEN bt.code = 'passenger_transport' THEN bp.transport_fleet END AS "transportFleet",
             bp.business_content_type AS "businessContentType",
             bp.work_schedule AS "workSchedule",
 
@@ -7323,6 +7324,7 @@ async function loadPublicBusinessProfile(ownerId) {
             bp.telegram,
             bp.instagram,
             bp.description,
+            CASE WHEN bt.code = 'passenger_transport' THEN bp.transport_fleet END AS "transportFleet",
             bp.business_content_type AS "businessContentType",
             bp.work_schedule AS "workSchedule",
 
@@ -7666,6 +7668,7 @@ app.patch(
                 instagram,
                 description,
                 businessContentType,
+                transportFleet,
                 workSchedule
             } = req.body;
 
@@ -7680,6 +7683,13 @@ app.patch(
                     });
                 }
                 nextContentType = String(businessContentType);
+            }
+
+            if (transportFleet != null && (
+                current.rows[0].businessTypeCode !== "passenger_transport" ||
+                typeof transportFleet !== "string" || transportFleet.trim().length > 2000
+            )) {
+                return res.status(400).json({ ok: false, message: "Опис автопарку має містити до 2000 символів." });
             }
 
             const normalizedBusinessPhone = phone == null ? null : String(phone).replace(/\D/g, "");
@@ -7715,6 +7725,7 @@ app.patch(
                     description = COALESCE($9, description),
                     business_content_type = COALESCE($10, business_content_type),
                     work_schedule = COALESCE($11::jsonb, work_schedule),
+                    transport_fleet = COALESCE($12, transport_fleet),
                     updated_at = NOW()
                 WHERE owner_id = $1
                 `,
@@ -7731,7 +7742,8 @@ app.patch(
                     nextContentType,
                     workSchedule && typeof workSchedule === "object"
                         ? JSON.stringify(workSchedule)
-                        : null
+                        : null,
+                    transportFleet == null ? null : transportFleet.trim()
                 ]
                 );
                 await client.query("COMMIT");
@@ -8222,7 +8234,8 @@ app.post(["/api/register", "/api/business/register"], async (req, res) => {
             password,
             accountType,
             businessType,
-            businessContentType
+            businessContentType,
+            transportFleet
         } = req.body;
 
         const normalizedAccountType = req.path === "/api/business/register" ? "business" : "user";
@@ -8281,7 +8294,7 @@ app.post(["/api/register", "/api/business/register"], async (req, res) => {
             }
             planRow = planResult.rows[0];
 
-            if (["car_service", "detailing", "tire_service", "road_assistance"].includes(businessTypeRow.code)) {
+            if (["car_service", "detailing", "tire_service", "road_assistance", "passenger_transport"].includes(businessTypeRow.code)) {
                 resolvedContentType = "services";
             } else if (["auto_shop", "wholesale"].includes(businessTypeRow.code)) {
                 resolvedContentType = "products";
@@ -8297,6 +8310,12 @@ app.post(["/api/register", "/api/business/register"], async (req, res) => {
                 }
                 resolvedContentType = String(businessContentType);
             }
+        }
+
+        const isTransport = businessTypeRow?.code === "passenger_transport";
+        if (isTransport && transportFleet != null &&
+            (typeof transportFleet !== "string" || transportFleet.trim().length > 2000)) {
+            return res.status(400).json({ ok: false, message: "Опис автопарку має містити до 2000 символів." });
         }
 
         await client.query("BEGIN");
@@ -8342,9 +8361,10 @@ app.post(["/api/register", "/api/business/register"], async (req, res) => {
                     phone,
                     subscription_started_at,
                     subscription_expires_at,
-                    crm_enabled
+                    crm_enabled,
+                    transport_fleet
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW() + INTERVAL '3 months', $8)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW() + INTERVAL '3 months', $8, $9)
                 `,
                 [
                     businessId,
@@ -8354,7 +8374,8 @@ app.post(["/api/register", "/api/business/register"], async (req, res) => {
                     resolvedContentType,
                     cleanName,
                     normalizedPhone,
-                    !["auto_shop","wholesale"].includes(businessTypeRow.code)
+                    !isTransport && !["auto_shop","wholesale"].includes(businessTypeRow.code),
+                    isTransport ? transportFleet?.trim() || null : null
                 ]
             );
             await applyBusinessLaunchOffer(client, businessId, businessTypeRow.code);

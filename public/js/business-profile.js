@@ -607,6 +607,7 @@
         if (royalAutoCarsLink) royalAutoCarsLink.hidden = String(profile.ownerId) !== ROYAL_AUTO_OWNER_ID;
         renderLogo(profile);
 
+        $("businessFleet").textContent = profile.transportFleet || "";
         $("businessTypeLabel").textContent = profile.businessTypeName || "СТО / автосервіс";
         $("businessName").textContent = profile.name || "Бізнес";
         const displayedDescription = String(profile.ownerId) === ROYAL_AUTO_OWNER_ID ? "Безкоштовне розміщення оголошень про продаж автомобілів через XML-імпорт. Автомайданчики та автосалони можуть розміщувати свої автомобілі на Royal Garage безкоштовно до 31 грудня 2027 року. Розширюйте аудиторію та залучайте нових покупців!" : profile.description;
@@ -653,6 +654,10 @@
         const quickAdd = $("businessAddServiceQuick");
         if (quickAdd) quickAdd.hidden = !state.isOwner;
         renderServices(profile);
+        if (profile.businessTypeCode === "passenger_transport") {
+            $("businessPortfolioTitle").textContent = "Фото та відео автопарку";
+            $("businessAddPortfolioButton").textContent = "+ Додати фото або відео";
+        }
         renderPortfolio(profile);
         renderProducts(profile);
         if (profile.ownerId) loadBusinessCars(profile.ownerId, profile.businessTypeCode === "car_dealer");
@@ -672,7 +677,9 @@
         show("businessAboutDescriptionCard", state.isOwner || hasDescription);
         show("businessAboutAddressCard", state.isOwner || hasAddress);
         show("businessAboutScheduleCard", state.isOwner || hasSchedule);
-        show("businessAboutSection", state.isOwner || hasDescription || hasAddress || hasSchedule);
+        const hasFleet = profile.businessTypeCode === "passenger_transport" && hasText(profile.transportFleet);
+        show("businessFleetCard", hasFleet);
+        show("businessAboutSection", state.isOwner || hasDescription || hasAddress || hasSchedule || hasFleet);
         show("businessPortfolioSection", (String(profile.ownerId) !== ROYAL_AUTO_OWNER_ID || new URLSearchParams(location.search).get("view") === "atelier-portfolio") && (state.isOwner || hasPortfolio));
         show("businessBookingButton", !state.isOwner && profile.ownerId !== EDITORIAL_OWNER_ID && profile.acceptsServiceRequests === true);
 
@@ -870,6 +877,8 @@
         $("businessEditTelegram").value = profile.telegram || "";
         $("businessEditInstagram").value = profile.instagram || "";
         $("businessEditDescription").value = profile.description || "";
+        $("businessEditFleetField").hidden = profile.businessTypeCode !== "passenger_transport";
+        $("businessEditFleet").value = profile.transportFleet || "";
         $("businessProfileFormError").textContent = "";
         state.editingLogo = profile.logo || null;
         renderLogoEditPreview();
@@ -928,6 +937,10 @@
                 description: $("businessEditDescription").value.trim(),
                 workSchedule: readScheduleEditor()
             };
+
+            if (state.profile.businessTypeCode === "passenger_transport") {
+                body.transportFleet = $("businessEditFleet").value.trim();
+            }
 
             if (state.profile.ownerId === ROYAL_AUTO_OWNER_ID &&
                 (!body.phone || body.phone === (state.profile.phone || "").trim())) {

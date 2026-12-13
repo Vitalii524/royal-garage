@@ -22,5 +22,5 @@
 .business-list-message,.business-empty-state{text-align:center;padding:28px;border:1px solid rgba(214,160,58,.3);border-radius:16px;background:rgba(var(--rg-panel-rgb, 36, 39, 45),.8);color:#dce5ef}
 .business-empty-state h2{color:#f0bd55;margin:0 0 10px}
 .business-empty-state p{margin:0}
-.business-list-message[hidden],.business-empty-state[hidden]{display:none!important}
+.business-list-back[hidden],.business-list-message[hidden],.business-empty-state[hidden]{display:none!important}
 @media(max-width:600px){.business-directory{width:calc(100% - 28px);margin:14px auto 50px}.business-list-back{margin-bottom:12px;font-size:14px}.business-directory-hero{padding:22px 18px;border-radius:16px;margin-bottom:18px}.business-directory-hero #businessListDescription{font-size:14px}.business-list{grid-template-columns:minmax(0,1fr);gap:14px}.business-list-card{padding:16px;gap:13px;border-radius:14px}.business-list-logo{width:62px;height:62px;flex-basis:62px;font-size:24px}.business-list-info h2{font-size:19px}.business-list-location,.business-list-description{font-size:13px}.business-list-arrow{font-size:15px}}
