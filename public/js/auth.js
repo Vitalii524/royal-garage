@@ -337,7 +337,7 @@ async function loadBusinessTypes() {
                 );
 
             option.value = type.code;
-            option.textContent = type.name;
+            option.textContent = type.code === "passenger_transport" ? "Трансфер" : type.name;
 
             businessTypeSelect.appendChild(
                 option

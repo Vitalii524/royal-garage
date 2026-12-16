@@ -48,9 +48,9 @@ async function loadBusinesses() {
     const isTransport = type === "passenger_transport";
 
     if (isTransport) {
-        document.title = "Перевезення | Royal Garage";
+        document.title = "Трансфер | Royal Garage";
         businessListTitle.dataset.i18n = "nav.transport";
-        businessListTitle.textContent = "Перевезення";
+        businessListTitle.textContent = "Трансфер";
         businessListDescription.dataset.i18n = "transport.description";
         businessListDescription.textContent = "Знайдіть перевізника та домовтеся про поїздку напряму.";
         document.getElementById("transportRegistration").hidden = false;

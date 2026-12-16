@@ -7,7 +7,7 @@
         ['market.html', 'Авторинок', 'Marketplace'],
         ['products.html', 'Автотовари', 'Auto products'],
         ['businesses.html', 'Партнери', 'Partners'],
-        ['business-list.html?type=passenger_transport', 'Перевезення', 'Transport'],
+        ['business-list.html?type=passenger_transport', 'Трансфер', 'Transfer'],
         ['profile.html', 'Мій профіль', 'My profile']
     ];
 

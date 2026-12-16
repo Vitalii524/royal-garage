@@ -28,7 +28,7 @@
         const details = document.createElement("span");
         details.className = "business-category-details";
         const name = document.createElement("strong");
-        name.textContent = category.name || category.code;
+        name.textContent = category.code === "passenger_transport" ? "Трансфер" : category.name || category.code;
         const count = document.createElement("span");
         const n = Number(category.businessCount);
         count.textContent = `Активні бізнеси: ${Number.isFinite(n) ? n : 0}`;
