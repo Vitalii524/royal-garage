@@ -733,7 +733,9 @@
         renderLogo(profile);
 
         $("businessFleet").textContent = profile.transportFleet || "";
-        $("businessTypeLabel").textContent = profile.businessTypeName || "СТО / автосервіс";
+        $("businessTypeLabel").textContent = profile.businessTypeCode === "passenger_transport"
+            ? "Трансфер"
+            : profile.businessTypeName || "СТО / автосервіс";
         $("businessName").textContent = profile.name || "Бізнес";
         const displayedDescription = String(profile.ownerId) === ROYAL_AUTO_OWNER_ID ? "Безкоштовне розміщення оголошень про продаж автомобілів через XML-імпорт. Автомайданчики та автосалони можуть розміщувати свої автомобілі на Royal Garage безкоштовно до 31 грудня 2027 року. Розширюйте аудиторію та залучайте нових покупців!" : profile.description;
         $("businessDescription").textContent = displayedDescription || "Опис ще не додано.";
